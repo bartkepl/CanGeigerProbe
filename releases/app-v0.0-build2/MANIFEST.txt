@@ -1,0 +1,24 @@
+===============================================================================
+ Obraz aplikacji
+===============================================================================
+ Wersja firmware : 0.0 (obraz uruchomieniowy E1)
+ Build revision  : 2
+ Commit zrodla   : 8ba3a1e
+ Kompilator      : arm-none-eabi-gcc 10.3 (-Os -g), poza CubeIDE
+
+-------------------------------------------------------------------------------
+ WARTOSCI DO BL_OP_VERIFY
+-------------------------------------------------------------------------------
+   app_len   = 23600      (0x5C30)
+   app_crc32 = 0x4260B465
+
+ Obraz wytworzono z wypelnieniem przerw 0xFF i dopelnieniem do wielokrotnosci
+ osmiu bajtow; postacie .bin i .hex opisuja identyczna zawartosc pamieci.
+
+ SHA-256:
+   CanGeigerProbe.bin       cd9541c0f2d4eaae3c3f757ebbd07ea5e336b1e406f436b85f08ab1fb7eeb39f
+   CanGeigerProbe.elf       2e84df5ac8e42a992f0ab9071371fc0a2a6d28eacb1677e15c0532d828eee52e
+
+-------------------------------------------------------------------------------
+ STATUS WERYFIKACJI:  [ ] niewykonana
+-------------------------------------------------------------------------------
