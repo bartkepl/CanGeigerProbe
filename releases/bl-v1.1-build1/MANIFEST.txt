@@ -1,0 +1,20 @@
+===============================================================================
+ Obraz bootloadera
+===============================================================================
+ Wersja          : bootloader 1.1 (common/bootloader @ 6f5bf52), BL_NODE_ID 0x30,
+                   BL_DEVICE_TYPE 0x0004
+ Adres           : 0x08000000, 8664 B (slot 16 KB)
+ Kompilator      : STM32CubeIDE 1.19.0, GNU Tools for STM32 13.3, Release (-Os)
+ CAN1            : 500 kbit/s, Prescaler 1, BS1 5 TQ, BS2 2 TQ, SJW 2 TQ
+                   (punkt probkowania 75 %), retransmisja wlaczona (ADR 0008)
+ Wgranie         : SWD, Uniprog + OpenOCD (adapter speed 100 kHz)
+
+ SHA-256:
+   CanGeigerProbe_BL.bin    48b7422b65b0faeacb703d19a6871513a8c09b7b2d85e04a6aab4ece655354d9
+   CanGeigerProbe_BL.elf    d2379f823d237970458171d5d7362e6fd47da1be81db98cd58bfd70d18c8d190
+   CanGeigerProbe_BL.hex    29b80af3f92561dfa11963adc302fbf0aaa1a0f565a983d133770a78ba6d2e03
+
+-------------------------------------------------------------------------------
+ STATUS WERYFIKACJI:  [x] wykonana 2026-12-13 — verify_image zgodny; aplikacja
+ app-v0.0-build2 wgrana przez CanSensorHub (CAN), zdarzenie BOOT odebrane.
+-------------------------------------------------------------------------------

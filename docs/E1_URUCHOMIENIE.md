@@ -87,6 +87,11 @@ NVM). Każdy wgrany obraz trafia przed wgraniem do `releases/` z
    pamięci systemowej (flaga `PEMPTY`, FLASH_SR bit 17 — doświadczenie
    CanGnssNode). Po wgraniu bootloadera wyłączyć i włączyć zasilanie; sam
    reset nie wystarcza.
+5. Programator Uniprog (FT232H, OpenOCD `UniProg/fw/openocd/uniprog-swd.cfg`
+   + `target/stm32l4x.cfg`): pewne połączenie dopiero przy `adapter speed 100`
+   (przy 4000 i 400 kHz zrywane odczyty pamięci); zapis bez dodatkowego
+   resetu: `init; halt; flash write_image erase <elf>; verify_image <elf>;
+   reset run`.
 
 ## 4. Bootloader i magistrala
 

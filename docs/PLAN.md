@@ -289,7 +289,7 @@ na PB6/PB7 (tu I2C) i piny nieobecne na tej płytce.
 | Blok | Ustawienie |
 |---|---|
 | RCC | MSI 4 MHz jako SYSCLK |
-| CAN1 | jak w aplikacji: 500 kbit/s, BS1 6, BS2 1; NVIC CAN1_RX0, CAN1_TX |
+| CAN1 | 500 kbit/s: Prescaler 1, **BS1 5, BS2 2, SJW 2** (punkt próbkowania 75 %, tolerancja zegara ok. 1 %); NVIC CAN1_RX0, CAN1_TX. Zmiana 2026-12-13 w E1: przy BS1 6 / BS2 1 / SJW 1 (tolerancja ok. 0,48 %) bootloader na niekorygowanym MSI 4 MHz nie odbierał ramek `PROG_DATA` (8 B) — Hub: `BL_ST_SEQ (brak ramki #0)` we wszystkich próbach, ramki krótkie przechodziły. Po zmianie aplikacja wgrana przez CAN za pierwszym razem |
 | GPIO | PA9 output Low, etykieta **`CAN_S`** (nazwa oczekiwana przez kod wspólny; stan niski = tryb normalny także w ATA6561) |
 | GPIO | PA10 output, etykieta **`CAN_R_CTRL`** |
 | Pozostałe | bez USART, ADC, TIM2; PA2 w stanie resetu |
@@ -313,6 +313,13 @@ CanBusCommon ADR 0006).
 - ~~**Polaryzacja wyjścia COMP1**~~ — rozwiązane 2026-11-15: `.ioc` i `main.c`
   z `COMP_OUTPUTPOL_INVERTED` (spoczynek niski, blanking bez zboczy).
   Potwierdzenie na sprzęcie: E1 krok 9.
+
+- **Taktowanie bitu CAN aplikacji** — bootloader przeszedł na BS1 5 / BS2 2 /
+  SJW 2 (§8, E1). Aplikacja ma BS1 6 / BS2 1 / SJW 1 i opiera dokładność
+  na autotrimie MSI z LSE (MCP79410); przy braku LSE pracuje na samym MSI
+  z tym samym zbyt małym marginesem. Do decyzji w E2: te same ustawienia
+  co w bootloaderze. Problem dotyczy wszystkich bootloaderów rodziny —
+  zgłoszony do skrzynki CanBusCommon.
 
 - **Poziom 2 wspólnej osi czasu** — do rozważenia po jego zatwierdzeniu
   pomiarem w standardzie; dla sondy bez potrzeby funkcjonalnej.

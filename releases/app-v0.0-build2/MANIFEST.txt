@@ -20,5 +20,6 @@
    CanGeigerProbe.elf       2e84df5ac8e42a992f0ab9071371fc0a2a6d28eacb1677e15c0532d828eee52e
 
 -------------------------------------------------------------------------------
- STATUS WERYFIKACJI:  [ ] niewykonana
+ STATUS WERYFIKACJI:  [x] 2026-12-13 — wgrany przez CanSensorHub (CAN, bootloader
+ bl-v1.1-build1), VERIFY zgodny, zdarzenie BOOT odebrane.
 -------------------------------------------------------------------------------
