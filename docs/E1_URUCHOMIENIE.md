@@ -17,7 +17,8 @@ wgrana przez bootloader CAN, wyniki kroków 1–11 zapisane.
 | Element | Stan wymagany |
 |---|---|
 | T1 (transformator flybacka) | **niezamontowany** — generator HV nie może wytworzyć napięcia |
-| Tuba G-M | niezamontowana |
+| Tuba G-M i jej uchwyt | niezamontowane |
+| BT1 (MS621FE-FL11E) | niezamontowane w pierwszym podejściu — VBAT układu IC8 zasilany z +3,3 V przez D27 + R46; RTC pracuje przy zasilaniu, bez podtrzymania po wyłączeniu (krok 6.7 po montażu BT1) |
 | F1 (PTC) | wartość testowa 100 mA (docelowo 500 mA) |
 | Zasilacz | laboratoryjny, ograniczenie prądu 30 mA, start od 12 V |
 | Przyrządy | multimetr, oscyloskop (≥ 50 MHz), ST-LINK z Tag-Connect, adapter CAN hosta (CanSensorHub / `mpcan`), generator funkcyjny |
@@ -40,8 +41,10 @@ CAN. Każdy wgrany obraz trafia przed wgraniem do `releases/` z
    | +3,3 V | > 1 kΩ |
    | CANH–CANL | > 10 kΩ — rezystancja wejściowa transceivera (terminacja wyłączona: R24 trzyma Q2 zamknięty) |
 
-3. Węzeł HV (C15) — rezystancja do GND ≈ 1 GΩ (dzielnik R9+R10+R11); niższa
-   wartość oznacza upływ albo błędny element.
+3. Węzeł HV (C15) — rezystancja do GND ≈ 1 GΩ (dzielnik R9+R10+R11).
+   Zwykły multimetr pokaże przekroczenie zakresu (OL) — to wynik poprawny;
+   odczyt poniżej ok. 50 MΩ oznacza upływ albo błędny element.
+4. VBAT (IC8 pin 3) do GND: > 1 MΩ (bez BT1).
 
 ## 2. Pierwsze zasilenie
 
@@ -108,6 +111,11 @@ CAN. Każdy wgrany obraz trafia przed wgraniem do `releases/` z
    czas narastania na PC14, stabilność `LSERDY` w ciągu 10 min, odchyłka MSI,
    prąd całkowity węzła. Wybrać największą wartość, przy której LSE pracuje
    stabilnie; wynik dopisać do ADR 0002.
+7. **Po montażu BT1:** napięcie ładowania na VBAT (oczekiwane ok. 3,0 V —
+   +3,3 V minus spadek na BAT54J; MS621FE dopuszcza ładowanie 2,8–3,1 V),
+   prąd ładowania przez R46; bit `VBATEN` włączony; zanik zasilania na
+   ≥ 1 min — czas biegnie dalej, flaga `PWRFAIL` i znaczniki czasu zaniku
+   odczytane, zawartość SRAM zachowana. Bez BT1 VBAT przy zasilaniu ≈ 3,0–3,3 V.
 
 ## 7. Tory ADC
 
