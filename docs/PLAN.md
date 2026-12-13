@@ -355,7 +355,8 @@ jego E2; pliki z CanGeigerProbe kopiowane bez zmian):
 | `wsc_can` | filtry sprzętowe `NODE` ∈ {własny, 0xFF}, `wsc_can_init(hcan, node)`, `wsc_can_set_node()`; `TX_FRAMES` przy `TXOK`; odświeżanie IWDG w `send_wait` przywrócone (w obrazie E1 CanGnssNode usunięte) | `8ba3a1e`, `84fd1cf` |
 | `wsc_i2c` | piny SCL/SDA odzysku magistrali w `wsc_i2c_init(hi2c, &pins)` (MPCC: na stałe PA9/PA10); `wsc_i2c_report(ok)` — transakcje blokujące HAL (`wsc_mcp79410`) liczone do błędów, 2 kolejne błędy → odzysk; `wsc_i2c_clear_counters()` | `93b1405` |
 | `wsc_status` | bez zależności od `wsc_sensors`/`wsc_adc` MPCC: stan czujników, ADC, I2C i VBAT podaje węzeł setterami (`wsc_status_set_sensors()` itd.); okno startowe w `wsc_status_init(grace_ms)` | `93b1405` |
-| `wsc_sched`, `wsc_safety`, `wsc_selftest`, `wsc_watchdog`, `wsc_config`, `wsc_nvm_flash`, `wsc_clock`, `wsc_mcp79410` | bez zmian | — |
+| `wsc_config` | zakresy typów bez znaku (u8/u16/u32) porównywane bez znaku — granica u32 > INT32_MAX (np. `ALARM_DOSE` 4 000 000 000, `CAL_DATE`) trafia do pola `int32_t` jako liczba ujemna i odrzucała każdy zapis; zgłoszone do CanBusCommon | `ecfa92e` |
+| `wsc_sched`, `wsc_safety`, `wsc_selftest`, `wsc_watchdog`, `wsc_nvm_flash`, `wsc_clock`, `wsc_mcp79410` | bez zmian | — |
 
 Rekord `.noinit` (`wsc_safety`) leży nad pamięcią RAM bootloadera
 (BL do `0x20000694`, rekord od `0x20000974` w build 5), więc przeżywa

@@ -1,0 +1,24 @@
+===============================================================================
+ Obraz aplikacji
+===============================================================================
+ Wersja firmware : 0.0 (E2 krok 2.5: czujniki, IQM, MEASURE_PERIOD, kalibracja torow MCU ADR 0004)
+ Build revision  : 6
+ Commit zrodla   : ecfa92e
+ Kompilator      : GNU Tools for STM32 13.3 (CubeIDE 1.19), -Os -g
+
+-------------------------------------------------------------------------------
+ WARTOSCI DO BL_OP_VERIFY
+-------------------------------------------------------------------------------
+   app_len   = 34528      (0x86E0)
+   app_crc32 = 0x8C0A9F3B
+
+ Obraz wytworzono z wypelnieniem przerw 0xFF i dopelnieniem do wielokrotnosci
+ osmiu bajtow; postacie .bin i .hex opisuja identyczna zawartosc pamieci.
+
+ SHA-256:
+   CanGeigerProbe.bin       2e18618279b226c374577ba24500c5974aa19443cf83affe5be85bf489d7b6f3
+   CanGeigerProbe.elf       ae819371af6d8e1230f2c74757820a8fee305a7bccdd333c2313a23ee363e1cf
+
+-------------------------------------------------------------------------------
+ STATUS WERYFIKACJI:  [ ] niewykonana
+-------------------------------------------------------------------------------
