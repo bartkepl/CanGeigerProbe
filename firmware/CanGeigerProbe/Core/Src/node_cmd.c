@@ -205,8 +205,23 @@ static void cmd_set_time(const wsc_frame_t *f, uint8_t arg)
     if (!wsc_i2c_idle()) { node_tx_response(op, arg, MPC_ERR_BUSY, NULL, 0u); return; }
     const bool ok = wsc_mcp79410_write_time(f->data);
     wsc_i2c_report(ok);
-    if (ok) { node_tx_response(op, arg, MPC_OK, NULL, 0u); }
+    if (ok) { node_app_note_time_set(); node_tx_response(op, arg, MPC_OK, NULL, 0u); }
     else    { node_tx_response(op, arg, MPC_ERR_SENSOR_ABSENT, NULL, 0u); }
+}
+
+static void cmd_get_status_ext(uint8_t arg)
+{
+    uint8_t d[MPC_STATUS_EXT_LEN];
+    node_app_status_ext(d);
+    node_tx_stream_blob(MPC_REQ_GET_STATUS_EXT, arg, d, sizeof(d));
+}
+
+/* SELF_TEST: ten sam zestaw co POST; odpowiedz niesie maske (0 = sprawny).
+ * Test RAM niszczy SRAM2 — nieuzywana przez aplikacje. */
+static void cmd_self_test(uint8_t arg)
+{
+    const uint8_t mask = node_app_post();
+    node_tx_response(MPC_REQ_SELF_TEST, arg, MPC_OK, &mask, 1u);
 }
 
 /* --------------------------------------------------------------------------- */
@@ -265,6 +280,9 @@ void node_cmd_handle(const wsc_frame_t *f)
         case MPC_REQ_GET_COUNTERS:
             cmd_get_counters(arg);
             break;
+
+        case MPC_REQ_GET_STATUS_EXT: cmd_get_status_ext(arg); break;
+        case MPC_REQ_SELF_TEST:      cmd_self_test(arg);      break;
 
         case MPC_REQ_CLEAR_COUNTERS:
             node_app_clear_counters();

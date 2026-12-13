@@ -15,8 +15,11 @@
 #include "wsc_config.h"
 #include "wsc_i2c.h"
 #include "wsc_mcp79410.h"
+#include "wsc_safety.h"
 #include "wsc_sched.h"
+#include "wsc_selftest.h"
 #include "wsc_status.h"
+#include "wsc_watchdog.h"
 #include <string.h>
 
 extern ADC_HandleTypeDef   hadc1;
@@ -29,6 +32,10 @@ extern LPTIM_HandleTypeDef hlptim1;
 #define ADC_PERIOD_MS        500u
 #define STATUS_PERIOD_MS     200u
 #define STATUS_GRACE_MIN_MS  5000u
+#define SELFTEST_PERIOD_MS   2000u
+#define WATCHDOG_MS          2000u
+#define STACK_LOW_B          128u
+#define RESET_LOOP_FAULTS    3u
 #define RESET_DELAY_MS       60u
 #define BL_DELAY_MS          200u
 #define VDDA_NOMINAL_MV      3300u
@@ -40,8 +47,6 @@ extern LPTIM_HandleTypeDef hlptim1;
 #define APP_MAX              0x3B800u
 #define BL_BOOT_REQ_ADDR     0x10000000u
 #define BL_BOOT_REQ_MAGIC    0xB00710ADu
-#define SRAM2_BASE_ADDR      0x10000000u
-#define SRAM2_WORDS          (16384u / 4u)
 
 /* Indeksy czujnikow wg mpc_sensor_ids (bitmapy PRESENT/FAULT w GET_STATUS). */
 enum { SI_GM_TUBE = 0, SI_HV_MON, SI_SUPPLY, SI_MCU };
@@ -53,7 +58,8 @@ static uint32_t  s_vdda_mv = VDDA_NOMINAL_MV;
 static uint8_t   s_seq[MPC_CHANNEL_COUNT];
 
 static uint8_t   s_reset_cause;
-static uint8_t   s_post_mask;
+static uint8_t   s_meta_fail;      /* CRC obrazu niezgodna z metadanymi BL */
+static bool      s_time_synced;    /* SET_TIME od startu (ERR2.TIME_UNSYNCED) */
 static sensor_state_t s_sensor[MPC_SENSOR_COUNT];
 
 static bool      s_reset_pending;
@@ -122,23 +128,10 @@ static uint8_t read_reset_cause(void)
     return c;
 }
 
-/* Test marszowy SRAM2 (March C-). SRAM2 nie przechowuje danych aplikacji;
- * magic bootloadera zostal juz skonsumowany przez BL. */
-static bool post_ram(void)
-{
-    volatile uint32_t *m = (volatile uint32_t *)SRAM2_BASE_ADDR;
-    uint32_t i;
-    for (i = 0; i < SRAM2_WORDS; ++i) { m[i] = 0u; }
-    for (i = 0; i < SRAM2_WORDS; ++i) { if (m[i] != 0u) { return false; } m[i] = 0xFFFFFFFFu; }
-    for (i = 0; i < SRAM2_WORDS; ++i) { if (m[i] != 0xFFFFFFFFu) { return false; } m[i] = 0u; }
-    for (i = SRAM2_WORDS; i-- > 0u;) { if (m[i] != 0u) { return false; } m[i] = 0xFFFFFFFFu; }
-    for (i = SRAM2_WORDS; i-- > 0u;) { if (m[i] != 0xFFFFFFFFu) { return false; } m[i] = 0u; }
-    for (i = 0; i < SRAM2_WORDS; ++i) { if (m[i] != 0u) { return false; } }
-    return true;
-}
-
 /* CRC32 (zlib) obrazu wzgledem metadanych bootloadera, sprzetowa jednostka CRC.
- * Brak metadanych (obraz wgrany z pominieciem bootloadera) -> test pominiety. */
+ * Brak metadanych (obraz wgrany z pominieciem bootloadera) -> test pominiety.
+ * Uzupelnia wsc_selftest: ten ustala wzorzec CRC przy starcie i wykrywa
+ * pozniejsza zmiane, a tu obraz sprawdzany jest wzgledem wartosci z wgrania. */
 static bool post_flash(void)
 {
     const uint32_t *meta = (const uint32_t *)BL_META_ADDR;
@@ -155,8 +148,48 @@ static bool post_flash(void)
         *(volatile uint8_t *)&CRC->DR = p[i];
     }
     const uint32_t crc = CRC->DR ^ 0xFFFFFFFFu;
-    __HAL_RCC_CRC_CLK_DISABLE();
+    /* Przywrocenie konfiguracji domyslnej CRC (wsc_selftest uzywa jej bez zmian). */
+    CRC->POL  = 0x04C11DB7u;
+    CRC->INIT = 0xFFFFFFFFu;
+    CRC->CR   = CRC_CR_RESET;
     return crc == meta[2];
+}
+
+/* Autotest: wsc_selftest (RAM SRAM2+SRAM1, wzorzec CRC flash, CPU, zegar)
+ * i CRC obrazu wzgledem metadanych bootloadera. Przy starcie i na SELF_TEST. */
+uint8_t node_app_post(void)
+{
+    const bool meta_ok = post_flash();
+    s_meta_fail = meta_ok ? 0u : MPC_EVT_BOOT_POST_MASK_FLASH;
+    return (uint8_t)(wsc_selftest_post() | s_meta_fail);
+}
+
+static uint8_t post_mask(void)
+{
+    return (uint8_t)(wsc_selftest_fail() | s_meta_fail);
+}
+
+void node_app_note_time_set(void)
+{
+    s_time_synced = true;
+}
+
+/* GET_STATUS_EXT, 13 B (rewizja 2.1). SYS2 = 0: warstwa wspolna nie definiuje
+ * flag w tym bajcie. Os czasu (TIME_SOURCE/TIME_AGE_S) od E2 krok 2.6. */
+void node_app_status_ext(uint8_t d[MPC_STATUS_EXT_LEN])
+{
+    memset(d, 0, MPC_STATUS_EXT_LEN);
+    uint8_t err2 = 0u;
+    if (cfg(MPC_PARAM_CAL_LOCK, 1) != 0)                 { err2 |= MPC_STATUS_ERR2_CAL_LOCKED; }
+    if (!s_time_synced)                                  { err2 |= MPC_STATUS_ERR2_TIME_UNSYNCED; }
+    if (wsc_safety_fault_count() >= RESET_LOOP_FAULTS)   { err2 |= MPC_STATUS_ERR2_RESET_LOOP; }
+    d[MPC_STATUS_EXT_OFF_ERR2] = err2;
+    put_u32(&d[MPC_STATUS_EXT_OFF_UPTIME_S], HAL_GetTick() / 1000u);
+    put_u16(&d[MPC_STATUS_EXT_OFF_BOOT_COUNT], wsc_safety_boot_count());
+    d[MPC_STATUS_EXT_OFF_LAST_FAULT]  = wsc_safety_last_fault();
+    d[MPC_STATUS_EXT_OFF_POST_MASK]   = post_mask();
+    d[MPC_STATUS_EXT_OFF_TIME_SOURCE] = MPC_TIME_SOURCE_NONE;
+    put_u16(&d[MPC_STATUS_EXT_OFF_TIME_AGE_S], 0xFFFFu);
 }
 
 /* --------------------------------------------------------------------------- */
@@ -232,15 +265,34 @@ static void task_telemetry(void *ctx)
 static void task_heartbeat(void *ctx)
 {
     (void)ctx;
+    /* LSE z MFP MCP79410 nieaktywny (np. RTC startowal pozniej) -> ponowna proba. */
+    if (!wsc_clock_lse_active()) { (void)wsc_clock_lse_trim(100u); }
+
+    const uint32_t up = HAL_GetTick() / 1000u;
+    uint8_t fl = wsc_clock_lse_active() ? MPC_EVT_HEARTBEAT_FLAGS_LSE : 0u;
+    if (wsc_safety_vdd_low())                          { fl |= MPC_EVT_HEARTBEAT_FLAGS_VDD_LOW; }
+    if (wsc_safety_stack_free() < STACK_LOW_B)         { fl |= MPC_EVT_HEARTBEAT_FLAGS_STACK_LOW; }
+    if (wsc_safety_fault_count() >= RESET_LOOP_FAULTS) { fl |= MPC_EVT_HEARTBEAT_FLAGS_RESET_LOOP; }
+    if (post_mask() != 0u)                             { fl |= MPC_EVT_HEARTBEAT_FLAGS_SELFTEST; }
+
     uint8_t d[MPC_EVT_HEARTBEAT_LEN];
     memset(d, 0, sizeof(d));
-    put_u16(&d[MPC_EVT_HEARTBEAT_OFF_UPTIME_S], (uint16_t)(HAL_GetTick() / 1000u));
+    put_u16(&d[MPC_EVT_HEARTBEAT_OFF_UPTIME_S], (uint16_t)up);
     d[MPC_EVT_HEARTBEAT_OFF_BUSOFF]   = sat8(wsc_can_busoff_count());
     d[MPC_EVT_HEARTBEAT_OFF_I2C_ERR]  = sat8(wsc_i2c_errors());
     d[MPC_EVT_HEARTBEAT_OFF_CAN_DROP] = sat8(wsc_can_dropped());
     d[MPC_EVT_HEARTBEAT_OFF_SENSORS]  = sensors_delivering();
-    d[MPC_EVT_HEARTBEAT_OFF_FLAGS]    = wsc_clock_lse_active() ? MPC_EVT_HEARTBEAT_FLAGS_LSE : 0u;
+    d[MPC_EVT_HEARTBEAT_OFF_FLAGS]    = fl;
     node_tx_event(MPC_EVTSRC_SYSTEM, MPC_EVT_HEARTBEAT, d, sizeof(d));
+
+    wsc_safety_boot_ok(up);   /* po stabilnym czasie kasuje licznik petli resetow */
+}
+
+/* Okresowy autotest w tle (CRC flash przyrostowo, March bufora SRAM1, ECC). */
+static void task_selftest(void *ctx)
+{
+    (void)ctx;
+    wsc_selftest_periodic();
 }
 
 static void task_adc(void *ctx)
@@ -284,16 +336,18 @@ static void send_boot(void)
     memset(d, 0, sizeof(d));
     d[MPC_EVT_BOOT_OFF_RESET_CAUSE]   = s_reset_cause;
     d[MPC_EVT_BOOT_OFF_PROTO_VERSION] = MPC_PROTO_VERSION;
-    d[MPC_EVT_BOOT_OFF_LAST_FAULT]    = 0u;   /* wsc_safety: E2 krok 2.4 */
-    d[MPC_EVT_BOOT_OFF_FAULT_COUNT]   = 0u;
-    d[MPC_EVT_BOOT_OFF_BOOT_COUNT]    = 0u;
-    d[MPC_EVT_BOOT_OFF_POST_MASK]     = s_post_mask;
+    d[MPC_EVT_BOOT_OFF_LAST_FAULT]    = wsc_safety_last_fault();
+    d[MPC_EVT_BOOT_OFF_FAULT_COUNT]   = wsc_safety_fault_count();
+    d[MPC_EVT_BOOT_OFF_BOOT_COUNT]    = (uint8_t)wsc_safety_boot_count();
+    d[MPC_EVT_BOOT_OFF_POST_MASK]     = post_mask();
     node_tx_event(MPC_EVTSRC_SYSTEM, MPC_EVT_BOOT, d, sizeof(d));
 }
 
 /* --------------------------------------------------------------------------- */
 void node_app_init(void)
 {
+    /* Pulapki bledow, PVD, malowanie stosu, rekord diagnostyczny .noinit. */
+    wsc_safety_early_init();
     s_reset_cause = read_reset_cause();
 
     /* Konfiguracja z NVM (strona 0x0803F800); brak/uszkodzona -> domyslne. */
@@ -310,10 +364,9 @@ void node_app_init(void)
     /* Magistrala: transceiver w trybie normalnym. */
     HAL_GPIO_WritePin(CAN_STBY_GPIO_Port, CAN_STBY_Pin, GPIO_PIN_RESET);
 
-    /* POST: maska usterek, zero = komplet zaliczony. */
-    s_post_mask = 0u;
-    if (!post_ram())   { s_post_mask |= MPC_EVT_BOOT_POST_MASK_RAM; }
-    if (!post_flash()) { s_post_mask |= MPC_EVT_BOOT_POST_MASK_FLASH; }
+    /* POST: maska usterek, zero = komplet zaliczony. SRAM2 nie przechowuje
+     * danych aplikacji; magic bootloadera zostal juz skonsumowany przez BL. */
+    (void)node_app_post();
 
     /* I2C1: PB6 SCL, PB7 SDA. RTC z wyjsciem 32,768 kHz na MFP (blokujaco —
      * kolejka pusta na starcie), potem LSE (bypass) i autotrim MSI. */
@@ -338,15 +391,21 @@ void node_app_init(void)
     s_task_hb  = wsc_sched_add(task_heartbeat, NULL, 10000u);
     (void)wsc_sched_add(task_adc, NULL, ADC_PERIOD_MS);
     (void)wsc_sched_add(task_status, NULL, STATUS_PERIOD_MS);
+    (void)wsc_sched_add(task_selftest, NULL, SELFTEST_PERIOD_MS);
     node_app_apply_params();
 
     send_boot();
     node_adc_start();
+
+    /* IWDG ok. 2 s; odswiezany w petli glownej i w wsc_can_send_wait. */
+    wsc_watchdog_init(WATCHDOG_MS);
 }
 
 void node_app_poll(void)
 {
     const uint32_t now = HAL_GetTick();
+
+    wsc_watchdog_refresh();
 
     wsc_frame_t f;
     while (wsc_can_recv(&f)) {

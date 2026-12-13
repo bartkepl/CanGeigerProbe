@@ -5,14 +5,15 @@
  * Zrodlo: CanGnssNode 22dbe14 (z MPCC 351806e). Zmiany w CanGnssNode:
  * bez watchdoga (E1), TX_FRAMES przy TXOK (ADR 0008 pkt 4). Zmiany w sondzie:
  * filtry sprzetowe NODE = wlasny albo 0xFF (ADR 0002) zamiast accept-all —
- * ramki innych wezlow nie budza rdzenia.
+ * ramki innych wezlow nie budza rdzenia. E2: odswiezanie IWDG w send_wait
+ * przywrocone (jak MPCC) — baza wspolna z CanGnssNode.
  *
  * Bufory SPSC (single-producer/single-consumer):
  *   - RX: producent = ISR (HAL_CAN_RxFifo0MsgPendingCallback), konsument = petla glowna.
  *   - TX: producent/konsument = petla glowna (kolejka oprozniana w wsc_can_poll()).
  */
 #include "wsc_can.h"
-/* E1: bez watchdoga; w E2 wraca wsc_watchdog_refresh() */
+#include "wsc_watchdog.h"
 #include <string.h>
 
 #define WSC_RX_DEPTH 16u           /* potega dwojki */
@@ -107,7 +108,7 @@ bool wsc_can_send_wait(uint32_t ext_id, const uint8_t *data, uint8_t len,
             return false;
         }
         wsc_can_poll();
-        /* E1: brak IWDG */
+        wsc_watchdog_refresh();
     }
     return wsc_can_send(ext_id, data, len);
 }
