@@ -28,7 +28,7 @@ extern "C" {
 #define MPC_FW_VERSION_MINOR  0u
 #define MPC_HW_VERSION_MAJOR  1u
 #define MPC_HW_VERSION_MINOR  0u
-#define MPC_BUILD_REVISION    5u
+#define MPC_BUILD_REVISION    6u
 #define MPC_CAPABILITIES      0x000437FFu
 
 #define MPC_CAN_BITRATE       500000u
@@ -130,6 +130,7 @@ typedef enum {
   MPC_REQ_RESET_DOSE = 0x80,
   MPC_REQ_READ_RAW_COUNTS = 0x81,
   MPC_REQ_GET_HV_STATUS = 0x82,
+  MPC_REQ_CAL_POINT = 0x83,
 } mpc_reqop_t;
 
 /* Kody statusu (byte0 ramki RESPONSE) */
@@ -508,6 +509,7 @@ typedef enum {
   MPC_PARAM_CAL_VIN_C1 = 0x35,
   MPC_PARAM_CAL_ISENS_C0 = 0x36,
   MPC_PARAM_CAL_ISENS_C1 = 0x37,
+  MPC_PARAM_CAL_DATE = 0x38,
 } mpc_param_id_t;
 
 typedef enum {
@@ -537,7 +539,7 @@ typedef struct {
   int32_t def;
 } mpc_param_desc_t;
 
-#define MPC_PARAM_COUNT 27u
+#define MPC_PARAM_COUNT 28u
 extern const mpc_param_desc_t mpc_param_table[MPC_PARAM_COUNT];
 
 #define MPC_SENSOR_COUNT 4u

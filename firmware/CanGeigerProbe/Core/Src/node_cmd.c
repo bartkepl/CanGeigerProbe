@@ -6,6 +6,7 @@
 #include "node_app.h"
 #include "node_tx.h"
 #include "node_adc.h"
+#include "node_cal.h"
 #include "gm_count.h"
 #include "protocol_gen.h"
 #include "wsc_config.h"
@@ -17,11 +18,92 @@
 /* GET_HV_STATUS: STATE (device.yaml) */
 #define HV_STATE_OFF 0u
 
+static void send_config_changed(uint8_t param_id);
+
 static int32_t cfg(uint8_t id, int32_t fallback)
 {
     int32_t v = fallback;
     (void)wsc_config_get(id, &v);
     return v;
+}
+
+/* LIST_SENSORS: rekordy 2 B [id czujnika, status MPC_SSTAT_*], wg mpc_sensor_ids. */
+static void cmd_list_sensors(uint8_t arg)
+{
+    uint8_t buf[MPC_REC_SENSOR_ENTRY_LEN * MPC_REC_SENSOR_ENTRY_PER_SEG];
+    uint8_t n = 0u, idx = 0u;
+    for (uint8_t i = 0; i < MPC_SENSOR_COUNT; ++i) {
+        buf[n + MPC_REC_SENSOR_ENTRY_OFF_SENSOR] = mpc_sensor_ids[i];
+        buf[n + MPC_REC_SENSOR_ENTRY_OFF_STATUS] = node_app_sensor_status(i);
+        n = (uint8_t)(n + MPC_REC_SENSOR_ENTRY_LEN);
+        const bool last = (i + 1u == MPC_SENSOR_COUNT);
+        if (n == sizeof(buf) || last) {
+            node_tx_stream_seg(MPC_REQ_LIST_SENSORS, arg, idx++, last, buf, n);
+            n = 0u;
+        }
+    }
+}
+
+/* READ_SENSOR: rekordy sensor_reading 6 B [QTY, VALUE i32, READING_STATUS].
+ * Wartosci po kalibracji (ADR 0004). RANGE_LIMITS nie jest zglaszane; jedyny
+ * status inny niz OK to ERR_HIGH przy nasyceniu wyjscia INA186 (granica
+ * zakresu przetwornika). */
+static void cmd_read_sensor(uint8_t arg)
+{
+    const uint8_t op = MPC_REQ_READ_SENSOR;
+    uint8_t idx = 0xFFu;
+    for (uint8_t i = 0; i < MPC_SENSOR_COUNT; ++i) {
+        if (mpc_sensor_ids[i] == arg) { idx = i; break; }
+    }
+    if (idx == 0xFFu) { node_tx_response(op, arg, MPC_ERR_BAD_PARAM, NULL, 0u); return; }
+    const uint8_t st = node_app_sensor_status(idx);
+    if (st == MPC_SSTAT_FAULT) { node_tx_response(op, arg, MPC_ERR_SENSOR_FAULT, NULL, 0u); return; }
+    if (st != MPC_SSTAT_PRESENT) { node_tx_response(op, arg, MPC_ERR_SENSOR_ABSENT, NULL, 0u); return; }
+    const node_adc_t *a = node_adc_get();
+    if (!a->valid) { node_tx_response(op, arg, MPC_ERR_NOT_READY, NULL, 0u); return; }
+
+    uint8_t qty[2];
+    int32_t val[2];
+    uint8_t rst[2] = { MPC_RSTAT_OK, MPC_RSTAT_OK };
+    uint8_t n = 0u;
+    switch (arg) {
+        case MPC_SENSOR_HV_MONITOR:
+            qty[n] = MPC_QTY_TUBE_HV;        val[n++] = a->hv_dv;  break;
+        case MPC_SENSOR_SUPPLY_MON:
+            qty[n] = MPC_QTY_SUPPLY_VOLTAGE; val[n++] = a->vin_mv;
+            qty[n] = MPC_QTY_SUPPLY_CURRENT; val[n]   = a->iin_ua;
+            if (a->iin_saturated) { rst[n] = MPC_RSTAT_ERR_HIGH; }
+            n++;
+            break;
+        case MPC_SENSOR_MCU:
+            qty[n] = MPC_QTY_MCU_TEMP;       val[n++] = a->temp_cdeg;
+            qty[n] = MPC_QTY_VDDA;           val[n++] = (int32_t)a->vdda_mv;
+            break;
+        default:
+            node_tx_response(op, arg, MPC_ERR_SENSOR_ABSENT, NULL, 0u);
+            return;
+    }
+    for (uint8_t i = 0; i < n; ++i) {
+        uint8_t r[MPC_REC_SENSOR_READING_LEN];
+        r[MPC_REC_SENSOR_READING_OFF_QTY] = qty[i];
+        put_u32(&r[MPC_REC_SENSOR_READING_OFF_VALUE], (uint32_t)val[i]);
+        r[MPC_REC_SENSOR_READING_OFF_READING_STATUS] = rst[i];
+        node_tx_stream_seg(op, arg, i, (uint8_t)(i + 1u) == n, r, sizeof(r));
+    }
+}
+
+/* CAL_POINT (ADR 0004): punkt kalibracji toru, wspolczynniki liczone w wezle. */
+static void cmd_cal_point(const wsc_frame_t *f, uint8_t arg)
+{
+    int32_t x = 0;
+    uint8_t changed[NODE_CAL_MAX_CHANGED];
+    uint8_t nch = 0u;
+    const uint8_t st = node_cal_point(arg, f->data, f->dlc, &x, changed, &nch);
+    if (st != MPC_OK) { node_tx_response(MPC_REQ_CAL_POINT, arg, st, NULL, 0u); return; }
+    uint8_t d[4];
+    put_u32(d, (uint32_t)x);
+    node_tx_response(MPC_REQ_CAL_POINT, arg, MPC_OK, d, sizeof(d));
+    for (uint8_t i = 0; i < nch; ++i) { send_config_changed(changed[i]); }
 }
 
 /* --------------------------------------------------------------------------- */
@@ -282,6 +364,9 @@ void node_cmd_handle(const wsc_frame_t *f)
             break;
 
         case MPC_REQ_GET_STATUS_EXT: cmd_get_status_ext(arg); break;
+        case MPC_REQ_LIST_SENSORS:   cmd_list_sensors(arg);   break;
+        case MPC_REQ_READ_SENSOR:    cmd_read_sensor(arg);    break;
+        case MPC_REQ_CAL_POINT:      cmd_cal_point(f, arg);   break;
         case MPC_REQ_SELF_TEST:      cmd_self_test(arg);      break;
 
         case MPC_REQ_CLEAR_COUNTERS:

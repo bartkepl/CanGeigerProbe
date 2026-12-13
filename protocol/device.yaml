@@ -80,7 +80,7 @@ info:
   fw_version_minor: 0
   hw_version_major: 1
   hw_version_minor: 0
-  build_revision: 5
+  build_revision: 6
 
 # -----------------------------------------------------------------------------
 # Czujniki — nazwy z registry/sensor_types.yaml.
@@ -127,6 +127,20 @@ device_opcodes:
              HV_FAULT, 0 = brak); [2] HV_MEAS u16 0.1 V; [4] PULSES_PER_S u16
              — impulsy klucza w ostatniej sekundzie; [6] DUTY u16 0.01 % —
              udzial czasu przewodzenia klucza." }
+  - { name: CAL_POINT,       value: 0x83, arg: quantity, response: RESPONSE,
+      desc: "Punkt kalibracji toru MCU (ADR 0004). ARG = wielkosc:
+             SUPPLY_VOLTAGE, SUPPLY_CURRENT albo TUBE_HV. Dane 5 B LE:
+             [0] POINT u8 (0 = A, 1 = B); [1] REF i32 — wskazanie przyrzadu
+             wzorcowego w jednostkach wielkosci (mV, uA, 0.1 V). Wezel
+             zapamietuje pare (REF, wlasna srednia nominalna bez korekcji
+             z ostatnich pomiarow). Po punkcie B liczy C1 = (REF_B - REF_A) /
+             (X_B - X_A), C0 = REF_A - C1 * X_A, wpisuje CAL_*_C0/C1
+             i CAL_DATE, nadaje CONFIG_CHANGED; trwale po SAVE_CONFIG.
+             Wymaga CAL_LOCK = 0 (inaczej ERR_READONLY). RESPONSE 4 B:
+             X i32 — srednia nominalna wezla w jednostkach wielkosci.
+             ERR_NOT_READY: brak pomiarow albo punkt B bez A;
+             ERR_OUT_OF_RANGE: punkty zbyt bliskie albo wspolczynniki poza
+             zakresem parametrow (nic nie zapisano)." }
 
 # -----------------------------------------------------------------------------
 # Zdarzenia DEVICE SPECIFIC (zakres 0x80..0xFF)
@@ -242,3 +256,7 @@ device_params:
       desc: "Prad zasilania: offset c0 (I = c1 * I_nom + c0)." }
   - { id: 0x37, name: CAL_ISENS_C1, type: f32, access: rw, storage: nv, min: 0.5, max: 1.5, default: 1.0, unit: "-", calibration: true,
       desc: "Prad zasilania: wzmocnienie c1 wzgledem nominalnego INA186A4 (G = 200, shunt 0.5 Ohm)." }
+  - { id: 0x38, name: CAL_DATE, type: u32, access: rw, storage: nv, min: 0, max: 4294967295, default: 0, unit: "s", calibration: true,
+      desc: "Czas UNIX ostatniej kalibracji torow MCU. Wpisywany przez wezel
+             przy CAL_POINT B z RTC (0, gdy zegar nie byl ustawiany od startu);
+             recznie przy CAL_LOCK = 0." }

@@ -21,13 +21,16 @@
  *   - komendy: PING, GET_INFO, GET_STATUS, GET_CAPABILITIES, READ_AVG,
  *     GET_TIME, SET_TIME, RESET, ENTER_BOOTLOADER, GET_COUNTERS,
  *     CLEAR_COUNTERS, READ_PARAM, WRITE_PARAM, SAVE_CONFIG, LOAD_DEFAULTS,
- *     LIST_PARAMS, LIST_CHANNELS, GET_STATUS_EXT, SELF_TEST oraz wlasne
- *     READ_RAW_COUNTS (tor zliczania) i GET_HV_STATUS; pozostale -> ERR_UNKNOWN_CMD; SET_TIME_SYNC
+ *     LIST_PARAMS, LIST_CHANNELS, GET_STATUS_EXT, SELF_TEST, LIST_SENSORS,
+ *     READ_SENSOR oraz wlasne READ_RAW_COUNTS (tor zliczania),
+ *     GET_HV_STATUS i CAL_POINT (kalibracja torow MCU, ADR 0004); pozostale -> ERR_UNKNOWN_CMD; SET_TIME_SYNC
  *     przyjmowane bez odpowiedzi;
  *   - niezawodnosc (E2 krok 2.4): wsc_safety (wyjatki -> rekord .noinit
  *     i reset, licznik startow, petla resetow, PVD, zapas stosu),
  *     wsc_selftest (POST i test okresowy), IWDG ok. 2 s; pola BOOT
  *     i HEARTBEAT.FLAGS z tych zrodel;
+ *   - pomiary (E2 krok 2.5): seria skanow ADC co MEASURE_PERIOD z filtrem
+ *     IQM, korekcja CAL_* (ADR 0004), SENSOR_FAULT przy braku kompletow;
  *   - CAPABILITIES zglasza wylacznie zaimplementowane zdolnosci
  *     (NODE_CAPABILITIES).
  *
@@ -50,7 +53,7 @@ extern "C" {
 #define NODE_CAPABILITIES (MPC_CAP_TELEMETRY | MPC_CAP_PARAMS_NV | MPC_CAP_RTC | \
                            MPC_CAP_BOOTLOADER | MPC_CAP_LIST_PARAMS | \
                            MPC_CAP_LIST_CHANNELS | MPC_CAP_COUNTERS | MPC_CAP_CAL_LOCK | \
-                           MPC_CAP_STATUS_EXT | MPC_CAP_SELF_TEST)
+                           MPC_CAP_STATUS_EXT | MPC_CAP_SELF_TEST | MPC_CAP_SENSORS)
 
 void node_app_init(void);
 void node_app_poll(void);
@@ -80,6 +83,12 @@ void node_app_status_ext(uint8_t d[MPC_STATUS_EXT_LEN]);
 
 /** Zegar ustawiony komenda SET_TIME (ERR2.TIME_UNSYNCED). */
 void node_app_note_time_set(void);
+
+/** Zegar ustawiany od startu (SET_TIME). */
+bool node_app_time_synced(void);
+
+/** Status czujnika wg pozycji w mpc_sensor_ids (MPC_SSTAT_*). */
+uint8_t node_app_sensor_status(uint8_t idx);
 
 #ifdef __cplusplus
 }

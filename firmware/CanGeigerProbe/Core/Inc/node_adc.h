@@ -7,12 +7,21 @@
  * z przesunieciem 2 daje wynik 14-bitowy (0..16380). Przeliczenia
  * ratiometryczne wzgledem VREFINT, stale kalibracyjne z pamieci systemowej.
  *
- * Skan na zadanie, DMA w trybie normalnym (ADR 0002), odbior w
- * node_adc_poll(). Wyniki w jednostkach rejestru wielkosci CanBusCommon:
- * TUBE_HV 0,1 V, SUPPLY_VOLTAGE mV, SUPPLY_CURRENT uA, VDDA mV,
- * MCU_TEMP 0,01 degC. Wspolczynniki nominalne — kalibracja CAL_* od E2.
+ * Pomiar (E2 krok 2.5): na zadanie (co MEASURE_PERIOD) seria NODE_ADC_WIN
+ * skanow, DMA w trybie normalnym (ADR 0002), kolejny skan zlecany po
+ * odebraniu poprzedniego. Filtr IQM: kazdy kanal sortowany, srednia
+ * srodkowej polowy serii (odrzuca zaklocenia impulsowe, np. od flybacka).
+ * Seria trwa ok. 135 ms przy zegarze ADC 4 MHz.
  *
- * Zrodlo: CanGnssNode 22dbe14 (node_adc), rozszerzone o tor HV.
+ * Kalibracja (ADR 0004): y = c1 * y_nom + c0 dla napiecia i pradu zasilania
+ * oraz HV, nakladana tutaj — wszyscy odbiorcy widza wartosc skorygowana.
+ * Srednia wartosci nominalnych z ostatnich pomiarow sluzy CAL_POINT.
+ *
+ * Wyniki w jednostkach rejestru wielkosci CanBusCommon: TUBE_HV 0,1 V,
+ * SUPPLY_VOLTAGE mV, SUPPLY_CURRENT uA, VDDA mV, MCU_TEMP 0,01 degC.
+ *
+ * Zrodlo: CanGnssNode 22dbe14 (node_adc), rozszerzone o tor HV; filtr IQM
+ * wg MPCC 351806e (wsc_adc).
  */
 #ifndef NODE_ADC_H
 #define NODE_ADC_H
@@ -25,28 +34,49 @@
 extern "C" {
 #endif
 
+#define NODE_ADC_WIN 16u        /**< skanow w serii (okno filtru IQM)      */
+
+/** Tory z kalibracja uzytkownika (ADR 0004). */
+typedef enum {
+    NODE_ADC_CAL_VIN = 0,       /**< SUPPLY_VOLTAGE, mV                     */
+    NODE_ADC_CAL_ISENS,         /**< SUPPLY_CURRENT, uA                     */
+    NODE_ADC_CAL_HV,            /**< TUBE_HV, 0,1 V                         */
+    NODE_ADC_CAL_N
+} node_adc_cal_t;
+
 typedef struct {
     bool     valid;           /**< co najmniej jeden komplet pomiarow         */
     uint32_t vdda_mv;         /**< VDDA z VREFINT                             */
     int32_t  hv_dv;           /**< napiecie anodowe, 0,1 V (dzielnik 1:1001)  */
-    int32_t  vin_mv;          /**< napiecie za D7 z dzielnika 1M/100k         */
+    int32_t  vin_mv;          /**< napiecie zasilania (V_zas, za D7)          */
     int32_t  iin_ua;          /**< prad wejsciowy z INA186A4 (G 200, 0,5 Ohm) */
     bool     iin_saturated;   /**< wyjscie INA186 przy gornej granicy ADC     */
     int32_t  temp_cdeg;       /**< temperatura MCU, 0,01 degC                 */
-    uint16_t raw[5];          /**< surowe 14-bit: HV, VIN, I, VREF, TEMP      */
+    uint16_t raw[5];          /**< wynik IQM, skala 14 bit: HV, VIN, I, VREF, TEMP */
+    uint32_t seq;             /**< numer kompletu (rosnie co pomiar)          */
 } node_adc_t;
 
 /** Kalibracja ADC, zalaczenie INA186 (EN_I_SENS). */
 void node_adc_init(ADC_HandleTypeDef *hadc);
 
-/** Zleca konwersje sekwencji, gdy poprzednia sie zakonczyla. */
+/** Zleca serie skanow, gdy poprzednia sie zakonczyla. */
 void node_adc_start(void);
 
-/** Odbiera zakonczona konwersje i przelicza wyniki. true = nowy komplet. */
+/** Prowadzi serie i przelicza wyniki po jej zakonczeniu. true = nowy komplet. */
 bool node_adc_poll(void);
+
+/** true, gdy seria jest w toku. */
+bool node_adc_busy(void);
 
 /** Ostatnie wyniki. */
 const node_adc_t *node_adc_get(void);
+
+/** Wspolczynniki toru: c0 w jednostkach wyniku (mV, uA, 0,1 V), c1 bezwymiarowe. */
+void node_adc_set_cal(node_adc_cal_t ch, float c0, float c1);
+
+/** Srednia wartosci nominalnych (bez korekcji) z ostatnich pomiarow toru.
+ *  false, gdy brak pomiarow. n_out (moze byc NULL) — liczba pomiarow w sredniej. */
+bool node_adc_nominal_avg(node_adc_cal_t ch, float *avg, uint8_t *n_out);
 
 #ifdef __cplusplus
 }

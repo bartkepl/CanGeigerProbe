@@ -9,6 +9,7 @@
 #include "node_cmd.h"
 #include "node_tx.h"
 #include "node_adc.h"
+#include "node_cal.h"
 #include "gm_count.h"
 #include "wsc_can.h"
 #include "wsc_clock.h"
@@ -29,7 +30,8 @@ extern DAC_HandleTypeDef   hdac1;
 extern I2C_HandleTypeDef   hi2c1;
 extern LPTIM_HandleTypeDef hlptim1;
 
-#define ADC_PERIOD_MS        500u
+#define ADC_FAULT_PERIODS    3u      /* brak kompletu przez 3 okresy -> SENSOR_FAULT */
+#define ADC_FAULT_MARGIN_MS  500u
 #define STATUS_PERIOD_MS     200u
 #define STATUS_GRACE_MIN_MS  5000u
 #define SELFTEST_PERIOD_MS   2000u
@@ -69,6 +71,9 @@ static bool      s_low_power;
 
 static int       s_task_tlm = -1;
 static int       s_task_hb  = -1;
+static int       s_task_adc = -1;
+static uint32_t  s_measure_ms = 1000u;
+static uint32_t  s_adc_last;       /* tik ostatniego kompletu ADC */
 
 /* --------------------------------------------------------------------------- */
 static int32_t cfg(uint8_t id, int32_t fallback)
@@ -89,6 +94,9 @@ void node_app_apply_params(void)
     }
     wsc_sched_set_period(s_task_tlm, (uint32_t)cfg(MPC_PARAM_TELEMETRY_PERIOD, 2000));
     wsc_sched_set_period(s_task_hb,  (uint32_t)cfg(MPC_PARAM_HEARTBEAT_PERIOD, 10000));
+    s_measure_ms = (uint32_t)cfg(MPC_PARAM_MEASURE_PERIOD, 1000);
+    wsc_sched_set_period(s_task_adc, s_measure_ms);
+    node_cal_apply_params();
     s_low_power   = cfg(MPC_PARAM_LOW_POWER, 1) != 0;
     s_comp_thr_mv = (uint16_t)cfg(MPC_PARAM_COMP_THRESHOLD, 2400);
     gm_count_set_threshold(s_comp_thr_mv, s_vdda_mv);
@@ -172,6 +180,21 @@ static uint8_t post_mask(void)
 void node_app_note_time_set(void)
 {
     s_time_synced = true;
+}
+
+bool node_app_time_synced(void)
+{
+    return s_time_synced;
+}
+
+uint8_t node_app_sensor_status(uint8_t idx)
+{
+    if (idx >= MPC_SENSOR_COUNT) { return MPC_SSTAT_ABSENT; }
+    switch (s_sensor[idx]) {
+        case SS_PRESENT: return MPC_SSTAT_PRESENT;
+        case SS_FAULT:   return MPC_SSTAT_FAULT;
+        default:         return MPC_SSTAT_ABSENT;
+    }
 }
 
 /* GET_STATUS_EXT, 13 B (rewizja 2.1). SYS2 = 0: warstwa wspolna nie definiuje
@@ -389,12 +412,13 @@ void node_app_init(void)
     wsc_sched_init();
     s_task_tlm = wsc_sched_add(task_telemetry, NULL, 2000u);
     s_task_hb  = wsc_sched_add(task_heartbeat, NULL, 10000u);
-    (void)wsc_sched_add(task_adc, NULL, ADC_PERIOD_MS);
+    s_task_adc = wsc_sched_add(task_adc, NULL, 1000u);
     (void)wsc_sched_add(task_status, NULL, STATUS_PERIOD_MS);
     (void)wsc_sched_add(task_selftest, NULL, SELFTEST_PERIOD_MS);
     node_app_apply_params();
 
     send_boot();
+    s_adc_last = HAL_GetTick();
     node_adc_start();
 
     /* IWDG ok. 2 s; odswiezany w petli glownej i w wsc_can_send_wait. */
@@ -416,11 +440,18 @@ void node_app_poll(void)
 
     if (node_adc_poll()) {
         const node_adc_t *a = node_adc_get();
+        s_adc_last = now;
         s_vdda_mv = a->vdda_mv;
         gm_count_set_threshold(s_comp_thr_mv, s_vdda_mv);
         set_sensor(SI_HV_MON, SS_PRESENT);
         set_sensor(SI_SUPPLY, SS_PRESENT);
         set_sensor(SI_MCU, SS_PRESENT);
+    } else if (node_adc_get()->valid &&
+               (uint32_t)(now - s_adc_last) > ADC_FAULT_PERIODS * s_measure_ms + ADC_FAULT_MARGIN_MS) {
+        /* ADC przestal dostarczac komplety: czujniki na nim oparte w awarii. */
+        set_sensor(SI_HV_MON, SS_FAULT);
+        set_sensor(SI_SUPPLY, SS_FAULT);
+        set_sensor(SI_MCU, SS_FAULT);
     }
 
     wsc_can_health();
