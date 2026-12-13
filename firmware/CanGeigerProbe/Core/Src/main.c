@@ -21,6 +21,7 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
+#include "node_app.h"
 
 /* USER CODE END Includes */
 
@@ -123,6 +124,7 @@ int main(void)
   MX_TIM2_Init();
   MX_LPTIM1_Init();
   /* USER CODE BEGIN 2 */
+  node_app_init();
 
   /* USER CODE END 2 */
 
@@ -133,6 +135,7 @@ int main(void)
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
+    node_app_poll();
   }
   /* USER CODE END 3 */
 }

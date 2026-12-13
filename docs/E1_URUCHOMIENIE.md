@@ -22,11 +22,27 @@ wgrana przez bootloader CAN, wyniki kroków 1–11 zapisane.
 | F1 (PTC) | wartość testowa 100 mA (docelowo 500 mA) |
 | Zasilacz | laboratoryjny, ograniczenie prądu 30 mA, start od 12 V |
 | Przyrządy | multimetr, oscyloskop (≥ 50 MHz), ST-LINK z Tag-Connect, adapter CAN hosta (CanSensorHub / `mpcan`), generator funkcyjny |
-| Firmware | `CanGeigerProbe_BL` (wydanie `bl-v1.1`) oraz obraz uruchomieniowy aplikacji `app-v0.0.x` (niżej) |
+| Firmware | `CanGeigerProbe_BL` (bootloader 1.1) oraz obraz uruchomieniowy `releases/app-v0.0-build2` |
+| Host | CanSensorHub z modułem CanGeigerProbe (typ 0x0004, bootloader 0x30) — zgłoszenie `CanSensorHub/.local/zgloszenia/2026-12-13-CanGeigerProbe-modul-w-hubie.md` |
 
-Obraz uruchomieniowy aplikacji to aplikacja z E0 rozszerzona o funkcje
-diagnostyczne kroków 5–10 (odczyty ADC, I2C, zegary) dostępne przez komendy
-CAN. Każdy wgrany obraz trafia przed wgraniem do `releases/` z
+**Diagnostyka wyłącznie przez magistralę** (jak w CanGnssNode). Obraz
+uruchomieniowy `app-v0.0` nadaje tylko ramki CanBusCommon — zdarzenia,
+telemetrię i odpowiedzi na komendy uniwersalne oraz własne z
+`protocol/device.yaml`:
+
+| Ramka | Zastosowanie w E1 |
+|---|---|
+| `BOOT`, `HEARTBEAT` | start, przyczyna resetu, `POST_MASK`, bit `LSE` |
+| telemetria 0x12, 0x13, 0x0A, 0x0B co 2 s | `SUPPLY_VOLTAGE`, `SUPPLY_CURRENT`, `MCU_TEMP`, `VDDA`; kanały 0x40–0x43 z `VALID` = 0 |
+| `GET_STATUS`, `GET_INFO`, `GET_CAPABILITIES` | `RTC_OK`, `LSE_ACTIVE`, `ADC_OK`; wersja 0.0 build 2; `CAPABILITIES` = 0x0000_0119 |
+| `GET_TIME` / `SET_TIME` | MCP79410 |
+| `GET_COUNTERS` / `CLEAR_COUNTERS` | `RX_FRAMES` (filtry), `TX_FRAMES` przy TXOK |
+| `READ_RAW_COUNTS` (0x81, STREAM 8 B) | zliczenia LPTIM1 i czas od startu |
+| `GET_HV_STATUS` (0x82, STREAM 8 B) | `STATE` = OFF, `HV_MEAS` z toru PA5 (0,1 V) |
+
+Generator HV jest w obrazie E1 nieaktywny: TIM2 nie jest uruchamiany,
+bramka Q1 trzymana nisko przez R7. Parametry mają wartości domyślne (bez
+NVM). Każdy wgrany obraz trafia przed wgraniem do `releases/` z
 `MANIFEST.txt`.
 
 ## 1. Kontrola przed zasileniem
@@ -67,6 +83,10 @@ CAN. Każdy wgrany obraz trafia przed wgraniem do `releases/` z
    z flash (PH3 z R17 do GND); `nRST_STOP`/`nRST_STDBY` bez zmian; IWDG
    programowy (`IWDG_SW` = 1). Zapisać odczytane wartości.
 3. Masowe kasowanie.
+4. Na fabrycznie czystym STM32L4 po pierwszym zapisie start nadal prowadzi do
+   pamięci systemowej (flaga `PEMPTY`, FLASH_SR bit 17 — doświadczenie
+   CanGnssNode). Po wgraniu bootloadera wyłączyć i włączyć zasilanie; sam
+   reset nie wystarcza.
 
 ## 4. Bootloader i magistrala
 
@@ -89,22 +109,32 @@ CAN. Każdy wgrany obraz trafia przed wgraniem do `releases/` z
 
 1. Wgrać obraz uruchomieniowy narzędziem hosta przez bootloader (nie SWD):
    `ERASE`, `PROG_*`, `VERIFY`, `GO`.
-2. Po resecie: okno „knock” 250 ms, skok do aplikacji, ramka `BOOT`
-   i `HEARTBEAT` na magistrali.
-3. `ENTER_BOOTLOADER` (bajt `0xB0`) z aplikacji — powrót do bootloadera
+   Pierwsze wgranie bez komendy wejścia do bootloadera (aplikacji jeszcze
+   nie ma — bootloader czeka sam).
+2. Po `GO`: zdarzenie `BOOT` (źródło 0x00) z `RESET_CAUSE` zawierającym
+   `SOFT`, `PROTO_VERSION` = 1, `POST_MASK` = 0 (test SRAM2 i CRC obrazu
+   względem metadanych bootloadera zaliczone); `HEARTBEAT` co 10 s.
+3. `GET_INFO`: wersja 0.0, build 2, węzeł 0x30, `DEVICE_TYPE` 0x0004,
+   profil 2, `CAPABILITIES` = 0x0000_0119 (TELEMETRY, RTC, BOOTLOADER,
+   COUNTERS — wyłącznie zdolności obrazu E1).
+4. `ENTER_BOOTLOADER` (bajt `0xB0`) z aplikacji — powrót do bootloadera
    i ponowne wgranie tego samego obrazu. Ten krok potwierdza całą drogę
    aktualizacji bez SWD.
+5. Okno „knock”: wyłączenie zasilania, `HELLO` wysyłane w pętli podczas
+   włączenia — bootloader zostaje w trybie programowania.
 
 ## 6. MCP79410 i zegar LSE z wyjścia MFP
 
-1. I2C1 (100 kHz): odpowiedź RTC 0x6F i EEPROM 0x57. Zapis i odczyt rejestru
-   SRAM (0x20–0x5F).
-2. Uruchomienie oscylatora RTC (`ST`), wyjście MFP 32,768 kHz (`SQWEN`,
-   `SQWFS` = 32,768 kHz).
+1. `GET_STATUS`: bit `RTC_OK` — MCP79410 odpowiada na I2C (0x6F),
+   oscylator wystartowany (`ST`), wyjście MFP 32,768 kHz (`SQWEN`, RS = 11).
+   `I2C_ERR` w `GET_COUNTERS` = 0.
+2. `SET_TIME`, po minucie `GET_TIME`: różnica ≤ 1 s. Pamięć SRAM i EEPROM
+   (0x57) — od E2/E5.
 3. PC14 oscyloskopem przy R18 = 10 kΩ: zbocze narastające (open-drain +
    R18 + pojemność), wypełnienie, amplituda. Zapisać czas narastania 10–90 %.
-4. LSE w trybie bypass: `LSERDY` w czasie < 1 s; przy braku sygnału aplikacja
-   zostaje na samym MSI i zgłasza to w statusie.
+4. LSE w trybie bypass: bit `LSE_ACTIVE` w `GET_STATUS` i bit `LSE`
+   w `HEARTBEAT` (`LSERDY` w czasie < 1 s, autotrim MSI włączony). Przy braku
+   sygnału obraz zostaje na samym MSI i bity są zerami.
 5. Autotrim MSI (`MSIPLLEN`): odchyłka MSI względem LSE — pomiar timerem
    taktowanym MSI przez okno 1 s z LSE (oczekiwane < 0,1 %).
 6. **Próby R18** (ADR 0002): 10 kΩ → 47 kΩ → 100 kΩ. Dla każdej wartości:
@@ -120,7 +150,8 @@ CAN. Każdy wgrany obraz trafia przed wgraniem do `releases/` z
 ## 7. Tory ADC
 
 Wszystkie odczyty z oversamplingiem 16× (pełna skala 16380), przeliczone
-ratiometrycznie względem VREFINT.
+ratiometrycznie względem VREFINT, współczynniki nominalne (kalibracja `CAL_*`
+od E2). Odczyt: telemetria albo `READ_AVG`.
 
 | Tor | Sprawdzenie | Oczekiwane |
 |---|---|---|
@@ -129,7 +160,7 @@ ratiometrycznie względem VREFINT.
 | VIN_SENSE (PA6) | Vin = 7, 12, 24, 32 V względem multimetru | błąd < 2 % przed kalibracją; wyznaczyć `CAL_VIN_C0/C1` |
 | I_SENS (PA7) | `EN_I_SENS` = 0: offset; = 1: porównanie z amperomierzem szeregowym przy kilku obciążeniach | ok. 2 µA na działkę; wyznaczyć `CAL_ISENS_C0/C1` |
 | I_SENS — ustalenie | odczyty co 0,1 ms po włączeniu `EN_I_SENS` | stała τ = 100 µs, ustalenie ≤ 0,5 ms (ADR 0002) |
-| HV_meas (PA5) | bez T1: odczyt ≈ 0; podanie 0,1–0,5 V przez rezystor 10 kΩ na PA5 | liniowość toru; D3 nie przewodzi poniżej 3,3 V |
+| HV_meas (PA5) | `GET_HV_STATUS` → `HV_MEAS` (0,1 V). Bez T1: ≈ 0; podanie 0,1–0,5 V przez rezystor 10 kΩ na PA5 | `HV_MEAS` = U × 1001 (np. 0,4 V → 400,4 V = 4004); liniowość toru; D3 nie przewodzi poniżej 3,3 V |
 
 ## 8. Magistrala z innymi węzłami
 
@@ -137,27 +168,33 @@ ratiometrycznie względem VREFINT.
    bliskie zeru po 10 min.
 2. Terminacja: parametr `CAN_TERMINATION` 0/1 — CANH–CANL w obu stanach
    (zmiana o 120 Ω).
-3. Filtry sprzętowe (ADR 0002): ramki innych węzłów nie wywołują przerwania
-   RX (licznik przerwań w obrazie uruchomieniowym), zapytania do 0x30
-   i rozgłoszenia — tak.
+3. Filtry sprzętowe (ADR 0002): `CLEAR_COUNTERS`, minuta ruchu innych węzłów,
+   `GET_COUNTERS` — `RX_FRAMES` rośnie tylko o zapytania do 0x30
+   i rozgłoszenia (np. `PING` na 0xFF), nie o telemetrię MPSWP/MPCC.
 
 ## 9. Tor zliczania — sprawdzenie wstępne
 
 Pełne badanie należy do E3. Tu tylko potwierdzenie, że tor działa:
 
-1. DAC1 kanał 1 = 2,4 V (`COMP_THRESHOLD` domyślny) (wewnętrzny — pomiar pośredni przez zachowanie
-   komparatora).
-2. Generator funkcyjny przez 10 kΩ na węzeł SIGNAL (za C19): prostokąt
-   3,3 V → 1,4 V (amplituda impulsu z tuby), impulsy 50 µs, 10 Hz. LPTIM1 liczy 10 impulsów/s.
-3. Sprawdzić polaryzację wyjścia komparatora (PLAN.md §9): stan spoczynkowy
-   wyjścia COMP1 musi być niski.
+1. DAC1 kanał 1 = 2,4 V (`COMP_THRESHOLD` domyślny, przeliczany względem
+   zmierzonego VDDA) — wewnętrzny, pomiar pośredni przez zachowanie
+   komparatora.
+2. Bez sygnału: dwa odczyty `READ_RAW_COUNTS` co 60 s — `COUNTS` stałe.
+3. Generator funkcyjny przez 10 kΩ na węzeł SIGNAL (za C19): prostokąt
+   3,3 V → 1,4 V (amplituda impulsu z tuby), impulsy 50 µs, 10 Hz. Przyrost
+   `COUNTS` / przyrost `ELAPSED_MS` = 10 impulsów/s.
+4. Polaryzacja COMP1 (Inverted): generator wyłączony, SIGNAL przełączany
+   ręcznie napięciem stałym. 3,3 V → 1,4 V: `COUNTS` + 1 (zbocze narastające
+   wyjścia na początku impulsu); 1,4 V → 3,3 V: bez zmiany. Odwrotny wynik
+   oznacza polaryzację Non-inverted.
 
-## 10. Sterowanie kluczem flybacka (bez T1)
+## 10. Bramka klucza flybacka (bez T1)
 
-1. PA2 w spoczynku niski (pull-down + R7).
-2. Seria N = 5 impulsów z DMA TIM2_UP, szerokość 5 µs: oscyloskop na bramce
-   Q1 (za R6). Liczba impulsów, szerokość i powrót do zera po serii.
-3. Reset w trakcie serii (IWDG albo przycisk SWD): bramka wraca do zera.
+1. PA2 i bramka Q1 (za R6) w stanie niskim przez cały czas: w bootloaderze,
+   po starcie aplikacji, podczas resetu i `ENTER_BOOTLOADER`.
+2. Serie impulsów z DMA TIM2_UP (liczba, szerokość, powrót do zera, reset
+   w trakcie serii) — obraz E1 nie uruchamia TIM2; badanie przeniesione do
+   E4 krok 2, gdzie powstaje moduł HV z ograniczeniami ADR 0003.
 
 ## 11. Pobór prądu
 

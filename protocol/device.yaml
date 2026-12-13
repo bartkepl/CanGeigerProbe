@@ -77,10 +77,10 @@ outputs:
 #   hw_version_*            TYLKO recznie, przy fizycznej zmianie plytki
 info:
   fw_version_major: 0
-  fw_version_minor: 1
+  fw_version_minor: 0
   hw_version_major: 1
   hw_version_minor: 0
-  build_revision: 1
+  build_revision: 2
 
 # -----------------------------------------------------------------------------
 # Czujniki — nazwy z registry/sensor_types.yaml.
@@ -115,13 +115,13 @@ device_opcodes:
       desc: "Zerowanie dawki skumulowanej (DOSE_ACC) w SRAM MCP79410 i we
              flashu. WYMAGA dane[0]=0xD0. RESPONSE: dawka przed zerowaniem,
              u32 0.01 uSv (4 B)." }
-  - { name: READ_RAW_COUNTS, value: 0x81, arg: none, response: RESPONSE,
+  - { name: READ_RAW_COUNTS, value: 0x81, arg: none, response: STREAM,
       desc: "Surowy stan licznika dla metrologii po stronie hosta, 8 B LE:
              [0] COUNTS u32 — zliczenia od startu (licznik 32-bitowy LPTIM1,
              zawijany); [4] ELAPSED_MS u32 — czas od startu z podstawy
              zdyscyplinowanej LSE. Host liczy czestosc z roznicy dwoch
              odczytow, niezaleznie od usredniania w wezle." }
-  - { name: GET_HV_STATUS,   value: 0x82, arg: none, response: RESPONSE,
+  - { name: GET_HV_STATUS,   value: 0x82, arg: none, response: STREAM,
       desc: "Stan generatora HV, 8 B LE: [0] STATE u8 (0 OFF, 1 SOFT_START,
              2 REGULATING, 3 FAULT); [1] LAST_FAULT u8 (kody jak w zdarzeniu
              HV_FAULT, 0 = brak); [2] HV_MEAS u16 0.1 V; [4] PULSES_PER_S u16

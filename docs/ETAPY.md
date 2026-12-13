@@ -55,7 +55,7 @@ Kryterium: 0 FAIL, lista kontrolna przeglądu ręcznego odhaczona, obraz
 | Pakiet | Zakres |
 |---|---|
 | Polaryzacja komparatora | COMP1 Output Polarity = **Inverted** (ustawione w `.ioc`): spoczynek niski, impuls wysoki. Blanking wymusza stan niski, więc przy polaryzacji odwrotnej nie tworzy zboczy, a LPTIM liczy zbocze narastające na początku impulsu |
-| Licznik 32-bitowy | LPTIM1 ARR 0xFFFF, przerwanie ARRM zwiększa starsze słowo; odczyt spójny (podwójny odczyt CNT, zgodnie z RM0394) |
+| Licznik 32-bitowy | LPTIM1 ARR 0xFFFF, przerwanie ARRM zwiększa starsze słowo; odczyt spójny (podwójny odczyt CNT, zgodnie z RM0394). Flaga ARRM ustawia się przy CNT = ARR — jedno zbocze przed zawinięciem — co odczyt musi uwzględnić. Obraz E1 liczy starsze słowo programowo z przyrostów CNT (`gm_count.c`) |
 | Próg | `COMP_THRESHOLD` (mV) → DAC1 względem zmierzonego VDDA |
 | CPM | okno przesuwne z sekundowych przyrostów; `AVG_MODE` stałe/adaptacyjne, `AVG_WINDOW_S` |
 | Korekcja czasu martwego | n = m / (1 − m·τ), τ = `CAL_DEAD_TIME_US` |
