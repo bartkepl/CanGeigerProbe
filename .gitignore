@@ -76,3 +76,8 @@ RemoteSystemsTempFiles/
 # Python
 __pycache__/
 *.pyc
+
+# Lokalne konfiguracje debugowania CubeIDE (sonda/programator operatora)
+*.launch
+firmware/*/*Release.cfg
+firmware/*/*Debug.cfg
