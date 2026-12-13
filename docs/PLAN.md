@@ -326,3 +326,23 @@ CanBusCommon ADR 0006).
 
 - **Skuteczność blankingu TIM2_OC3** — obejmuje wyłącznie czas przewodzenia
   klucza; zakłócenia przy wyłączeniu klucza wymagają sprawdzenia w E4.
+
+## 10. Baza wspólna z CanGnssNode
+
+Sonda i CanGnssNode (ten sam MCU STM32L432KC, ten sam MCP79410 jako źródło
+LSE) mają wspólną bazę firmware. Plan bazy prowadzi ten dokument;
+CanGnssNode się do niego odwołuje.
+
+- Źródło modułów: MPCC, commit `351806e` — `wsc_sched`, `wsc_can`
+  (`send_wait`, `TX_DROPPED`), `wsc_config`, `wsc_nvm_flash`, `wsc_safety`,
+  `wsc_selftest`, `wsc_watchdog`, `wsc_status`, `wsc_i2c`, `wsc_mcp79410`,
+  `wsc_clock`, tor ADC z filtrem IQM.
+- Pliki `wsc_*` bazy są **identyczne** w obu repozytoriach. Różnice między
+  węzłami przechodzą przez parametry wywołań (uchwyty HAL, adres, maski,
+  liczby kanałów) i przez pliki węzła (`node_*`), nie przez `#ifdef`.
+- Filtry sprzętowe CAN (`NODE` ∈ {własny, 0xFF}, przeładowanie po zmianie
+  `NODE_ID`) i `TX_FRAMES` liczone przy `TXOK = 1` należą do bazy
+  (`wsc_can_init(hcan, node)`, `wsc_can_set_node(node)`).
+- Zmiana pliku bazy w jednym repozytorium jest przenoszona do drugiego
+  w tym samym kroku prac; pochodzenie każdego pliku zapisane jest w jego
+  nagłówku.
