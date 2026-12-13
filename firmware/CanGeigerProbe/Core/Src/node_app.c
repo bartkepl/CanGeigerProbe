@@ -11,6 +11,7 @@
 #include "wsc_mcp79410.h"
 #include "node_adc.h"
 #include "gm_count.h"
+#include "wsc_config.h"
 #include <string.h>
 
 extern ADC_HandleTypeDef   hadc1;
@@ -20,9 +21,11 @@ extern DAC_HandleTypeDef   hdac1;
 extern I2C_HandleTypeDef   hi2c1;
 extern LPTIM_HandleTypeDef hlptim1;
 
-/* Zdolnosci obrazu E1 — tylko to, co zaimplementowane (CONFORMANCE.md). */
-#define E1_CAPABILITIES  (MPC_CAP_TELEMETRY | MPC_CAP_RTC | MPC_CAP_BOOTLOADER | \
-                          MPC_CAP_COUNTERS)
+/* Zdolnosci obrazu — tylko to, co zaimplementowane (CONFORMANCE.md).
+ * Docelowa maska MPC_CAPABILITIES z device.yaml osiagana etapami E2-E5. */
+#define NODE_CAPABILITIES (MPC_CAP_TELEMETRY | MPC_CAP_PARAMS_NV | MPC_CAP_RTC | \
+                           MPC_CAP_BOOTLOADER | MPC_CAP_LIST_PARAMS | \
+                           MPC_CAP_LIST_CHANNELS | MPC_CAP_COUNTERS | MPC_CAP_CAL_LOCK)
 
 #define ADC_PERIOD_MS        500u
 #define STREAM_TX_TIMEOUT_MS 50u
@@ -79,12 +82,31 @@ static void put_u32(uint8_t *p, uint32_t v)
 static uint8_t sat8(uint32_t v) { return (v > 255u) ? 255u : (uint8_t)v; }
 static uint16_t sat16(uint32_t v) { return (v > 65535u) ? 65535u : (uint16_t)v; }
 
-static int32_t param_default(uint8_t id, int32_t fallback)
+static int32_t cfg(uint8_t id, int32_t fallback)
 {
-    for (uint32_t i = 0; i < MPC_PARAM_COUNT; ++i) {
-        if (mpc_param_table[i].id == id) { return mpc_param_table[i].def; }
+    int32_t v = fallback;
+    (void)wsc_config_get(id, &v);
+    return v;
+}
+
+static uint32_t s_vdda_mv = VDDA_NOMINAL_MV;
+
+/* Przeniesienie parametrow na peryferia i zmienne pracy. Wolane po starcie,
+ * po WRITE_PARAM i po LOAD_DEFAULTS — zmiana dziala od razu (common.yaml). */
+static void apply_params(void)
+{
+    const uint8_t node = (uint8_t)cfg(MPC_PARAM_NODE_ID, MPC_NODE_DEFAULT);
+    if (node != s_node) {
+        s_node = node;
+        wsc_can_set_node(node);
     }
-    return fallback;
+    s_tlm_period  = (uint16_t)cfg(MPC_PARAM_TELEMETRY_PERIOD, 2000);
+    s_hb_period   = (uint16_t)cfg(MPC_PARAM_HEARTBEAT_PERIOD, 10000);
+    s_low_power   = cfg(MPC_PARAM_LOW_POWER, 1) != 0;
+    s_comp_thr_mv = (uint16_t)cfg(MPC_PARAM_COMP_THRESHOLD, 2400);
+    gm_count_set_threshold(s_comp_thr_mv, s_vdda_mv);
+    HAL_GPIO_WritePin(CAN_R_CTRL_GPIO_Port, CAN_R_CTRL_Pin,
+                      cfg(MPC_PARAM_CAN_TERMINATION, 1) ? GPIO_PIN_SET : GPIO_PIN_RESET);
 }
 
 /* --------------------------------------------------------------------------- */
@@ -119,6 +141,17 @@ static void send_stream_blob(uint8_t op, uint8_t arg, const uint8_t *buf, uint8_
         off = (uint8_t)(off + n);
         idx++;
     } while (off < len);
+}
+
+/* Segment transferu z jawnym indeksem (listy rekordow). */
+static void send_stream_seg(uint8_t op, uint8_t arg, uint8_t idx, bool last,
+                            const uint8_t *buf, uint8_t len)
+{
+    uint8_t d[8];
+    d[0] = (uint8_t)((idx & MPC_STREAM_IMASK) | (last ? MPC_STREAM_LAST : 0u));
+    memcpy(&d[1], buf, len);
+    (void)wsc_can_send_wait(MPC_ID_PACK(MPC_FUNC_STREAM, s_node, op, arg), d,
+                            (uint8_t)(1u + len), STREAM_TX_TIMEOUT_MS);
 }
 
 /* --------------------------------------------------------------------------- */
@@ -320,7 +353,7 @@ static void cmd_get_info(uint8_t arg)
     memcpy(&b[MPC_INFO_OFF_UID], (const void *)UID_BASE, 12u);
     put_u16(&b[MPC_INFO_OFF_DEVICE_TYPE], MPC_DEVICE_TYPE);
     b[MPC_INFO_OFF_PROFILE_VERSION] = MPC_PROFILE_VERSION;
-    put_u32(&b[MPC_INFO_OFF_CAPABILITIES], E1_CAPABILITIES);
+    put_u32(&b[MPC_INFO_OFF_CAPABILITIES], NODE_CAPABILITIES);
     send_stream_blob(MPC_REQ_GET_INFO, arg, b, sizeof(b));
 }
 
@@ -361,6 +394,93 @@ static void cmd_get_hv_status(uint8_t arg)
     send_stream_blob(MPC_REQ_GET_HV_STATUS, arg, b, sizeof(b));
 }
 
+static void send_config_changed(uint8_t param_id)
+{
+    uint8_t d[MPC_EVT_CONFIG_CHANGED_LEN];
+    d[MPC_EVT_CONFIG_CHANGED_OFF_PARAM_ID] = param_id;
+    d[MPC_EVT_CONFIG_CHANGED_OFF_SOURCE]   = MPC_EVT_CONFIG_CHANGED_SOURCE_CAN;
+    send_event(MPC_EVTSRC_SYSTEM, MPC_EVT_CONFIG_CHANGED, d, sizeof(d));
+}
+
+static void cmd_read_param(uint8_t arg)
+{
+    int32_t v;
+    const int st = wsc_config_get(arg, &v);
+    if (st != MPC_OK) {
+        send_response(MPC_REQ_READ_PARAM, arg, (uint8_t)st, NULL, 0u);
+        return;
+    }
+    uint8_t b[4];
+    put_u32(b, (uint32_t)v);
+    send_response(MPC_REQ_READ_PARAM, arg, MPC_OK, b,
+                  wsc_param_type_size(wsc_config_desc(arg)->type));
+}
+
+static void cmd_write_param(const wsc_frame_t *f, uint8_t arg)
+{
+    const uint8_t op = MPC_REQ_WRITE_PARAM;
+    const mpc_param_desc_t *pd = wsc_config_desc(arg);
+    if (pd == NULL) { send_response(op, arg, MPC_ERR_BAD_PARAM, NULL, 0u); return; }
+    /* Blokada kalibracji: parametry CALIBRATION tylko przy CAL_LOCK = 0. */
+    if ((pd->flags & MPC_PFLAG_CALIBRATION) != 0u && cfg(MPC_PARAM_CAL_LOCK, 1) != 0) {
+        send_response(op, arg, MPC_ERR_READONLY, NULL, 0u);
+        return;
+    }
+    const uint8_t sz = wsc_param_type_size(pd->type);
+    if (f->dlc < sz) { send_response(op, arg, MPC_ERR_BAD_PARAM, NULL, 0u); return; }
+    int32_t v = 0;
+    memcpy(&v, f->data, sz);
+    if (pd->type == MPC_PTYPE_I16) { v = (int16_t)v; }   /* rozszerzenie znaku */
+    const int st = wsc_config_set(arg, v);
+    send_response(op, arg, (uint8_t)st, NULL, 0u);   /* odpowiedz spod starego adresu */
+    if (st == MPC_OK) {
+        apply_params();
+        send_config_changed(arg);
+    }
+}
+
+/* LIST_PARAMS: rekordy 3 B [id, typ, flagi: bit0 RW, bit1 NV, bit2 CALIBRATION]. */
+static void cmd_list_params(uint8_t arg)
+{
+    uint8_t buf[6];
+    uint8_t n = 0u, idx = 0u;
+    for (uint32_t i = 0; i < MPC_PARAM_COUNT; ++i) {
+        const mpc_param_desc_t *pd = &mpc_param_table[i];
+        uint8_t fl = 0u;
+        if (pd->access  == MPC_ACC_RW)             { fl |= 0x01u; }
+        if (pd->storage == MPC_STORE_NV)           { fl |= 0x02u; }
+        if (pd->flags & MPC_PFLAG_CALIBRATION)     { fl |= 0x04u; }
+        buf[n++] = pd->id;
+        buf[n++] = pd->type;
+        buf[n++] = fl;
+        const bool last = (i + 1u == MPC_PARAM_COUNT);
+        if (n == sizeof(buf) || last) {
+            send_stream_seg(MPC_REQ_LIST_PARAMS, arg, idx++, last, buf, n);
+            n = 0u;
+        }
+    }
+}
+
+/* LIST_CHANNELS: rekordy 2 B [quantity_id, flagi: bit0 aktywny = VALID]. */
+static void cmd_list_channels(uint8_t arg)
+{
+    uint8_t buf[6];
+    uint8_t n = 0u, idx = 0u;
+    for (uint32_t i = 0; i < MPC_CHANNEL_COUNT; ++i) {
+        const uint8_t ch = mpc_channel_ids[i];
+        int32_t v;
+        uint8_t fl = 0u;
+        const bool live = channel_value(ch, &v, &fl) && (fl & MPC_TLM_FLAG_VALID);
+        buf[n++] = ch;
+        buf[n++] = live ? 0x01u : 0x00u;
+        const bool last = (i + 1u == MPC_CHANNEL_COUNT);
+        if (n == sizeof(buf) || last) {
+            send_stream_seg(MPC_REQ_LIST_CHANNELS, arg, idx++, last, buf, n);
+            n = 0u;
+        }
+    }
+}
+
 static void handle_request(const wsc_frame_t *f)
 {
     const uint8_t node = (uint8_t)MPC_ID_NODE(f->id);
@@ -386,7 +506,7 @@ static void handle_request(const wsc_frame_t *f)
 
         case MPC_REQ_GET_CAPABILITIES: {
             uint8_t c[4];
-            put_u32(c, E1_CAPABILITIES);
+            put_u32(c, NODE_CAPABILITIES);
             send_response(op, arg, MPC_OK, c, 4u);
             break;
         }
@@ -453,6 +573,27 @@ static void handle_request(const wsc_frame_t *f)
             send_response(op, arg, MPC_OK, NULL, 0u);
             break;
 
+        case MPC_REQ_READ_PARAM:    cmd_read_param(arg); break;
+        case MPC_REQ_WRITE_PARAM:   cmd_write_param(f, arg); break;
+        case MPC_REQ_LIST_PARAMS:   cmd_list_params(arg); break;
+        case MPC_REQ_LIST_CHANNELS: cmd_list_channels(arg); break;
+
+        case MPC_REQ_SAVE_CONFIG:
+            send_response(op, arg, (wsc_config_save() == 0) ? MPC_OK : MPC_ERR_BUSY, NULL, 0u);
+            break;
+
+        case MPC_REQ_LOAD_DEFAULTS:
+            /* Kasuje konfiguracje z kalibracja: bajt zabezpieczajacy jak RESET.
+             * Zmiana w RAM; trwala dopiero po SAVE_CONFIG. */
+            if (f->dlc < 1u || f->data[0] != MPC_GUARD_LOAD_DEFAULTS) {
+                send_response(op, arg, MPC_ERR_BAD_PARAM, NULL, 0u);
+                break;
+            }
+            wsc_config_load_defaults();
+            send_response(op, arg, MPC_OK, NULL, 0u);
+            apply_params();
+            break;
+
         case MPC_REQ_SET_TIME_SYNC:
             /* Rozgloszenie bez odpowiedzi (CONFORMANCE). Odbiornik czasu
              * poziomu 1 (TIME_SYNC) od E2. */
@@ -472,16 +613,12 @@ void node_app_init(void)
 {
     s_reset_cause = read_reset_cause();
 
-    s_node        = MPC_NODE_DEFAULT;
-    s_tlm_period  = (uint16_t)param_default(MPC_PARAM_TELEMETRY_PERIOD, 2000);
-    s_hb_period   = (uint16_t)param_default(MPC_PARAM_HEARTBEAT_PERIOD, 10000);
-    s_comp_thr_mv = (uint16_t)param_default(MPC_PARAM_COMP_THRESHOLD, 2400);
-    s_low_power   = param_default(MPC_PARAM_LOW_POWER, 1) != 0;
+    /* Konfiguracja z NVM (strona 0x0803F800); brak/uszkodzona -> domyslne. */
+    wsc_config_init();
+    s_node = (uint8_t)cfg(MPC_PARAM_NODE_ID, MPC_NODE_DEFAULT);
 
-    /* Magistrala: transceiver w trybie normalnym, terminacja wg CAN_TERMINATION. */
+    /* Magistrala: transceiver w trybie normalnym. */
     HAL_GPIO_WritePin(CAN_STBY_GPIO_Port, CAN_STBY_Pin, GPIO_PIN_RESET);
-    HAL_GPIO_WritePin(CAN_R_CTRL_GPIO_Port, CAN_R_CTRL_Pin,
-                      param_default(MPC_PARAM_CAN_TERMINATION, 1) ? GPIO_PIN_SET : GPIO_PIN_RESET);
 
     /* POST: maska usterek, zero = komplet zaliczony. */
     s_post_mask = 0u;
@@ -498,8 +635,10 @@ void node_app_init(void)
 
     node_adc_init(&hadc1);
     /* Prog wzgledem VDDA nominalnego; korekta po pierwszym pomiarze VDDA. */
-    gm_count_init(&hdac1, &hcomp1, &hlptim1, s_comp_thr_mv, VDDA_NOMINAL_MV);
+    gm_count_init(&hdac1, &hcomp1, &hlptim1,
+                  (uint16_t)cfg(MPC_PARAM_COMP_THRESHOLD, 2400), VDDA_NOMINAL_MV);
     wsc_can_init(&hcan1, s_node);
+    apply_params();
 
     send_boot();
 
@@ -523,7 +662,8 @@ void node_app_poll(void)
 
     if (node_adc_poll()) {
         const node_adc_t *a = node_adc_get();
-        gm_count_set_threshold(s_comp_thr_mv, a->vdda_mv);
+        s_vdda_mv = a->vdda_mv;
+        gm_count_set_threshold(s_comp_thr_mv, s_vdda_mv);
         set_sensor(SI_HV_MON, SS_PRESENT);
         set_sensor(SI_SUPPLY, SS_PRESENT);
         set_sensor(SI_MCU, SS_PRESENT);

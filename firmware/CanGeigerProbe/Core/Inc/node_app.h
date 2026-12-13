@@ -16,12 +16,16 @@
  *     CLEAR_COUNTERS oraz wlasne READ_RAW_COUNTS (tor zliczania) i
  *     GET_HV_STATUS (generator wylaczony, odczyt toru HV); pozostale
  *     -> ERR_UNKNOWN_CMD; SET_TIME_SYNC przyjmowane bez odpowiedzi;
- *   - CAPABILITIES zglasza wylacznie zaimplementowane zdolnosci.
+ *   - E2 (od build 3): parametry z NVM (wsc_config + strona 0x0803F800),
+ *     READ_PARAM, WRITE_PARAM (blokada CAL_LOCK, zdarzenie CONFIG_CHANGED,
+ *     zmiana dziala od razu), SAVE_CONFIG, LOAD_DEFAULTS, LIST_PARAMS,
+ *     LIST_CHANNELS;
+ *   - CAPABILITIES zglasza wylacznie zaimplementowane zdolnosci
+ *     (NODE_CAPABILITIES = 0x0000_05DD).
  *
  * Generator HV pozostaje wylaczony: TIM2 nie jest uruchamiany, PA2 (bramka
  * klucza) trzymana nisko przez R7 (ADR 0003 p. 5).
  *
- * Parametry pracuja na wartosciach domyslnych z mpc_param_table (bez NVM).
  */
 #ifndef NODE_APP_H
 #define NODE_APP_H
