@@ -1,43 +1,71 @@
 /**
  * @file    node_app.h
- * @brief   Aplikacja CanGeigerProbe — obraz etapu E1 (uruchomienie sprzetu).
+ * @brief   Aplikacja CanGeigerProbe — inicjalizacja, petla glowna, zadania.
  *
  * Wszystkie ramki na magistrali sa ramkami CanBusCommon (profil 2, rewizja
  * 2.1): identyfikatory, kody i uklady ladunkow pochodza z protocol_gen.h,
- * generowanego z common.yaml i protocol/device.yaml. Diagnostyka wylacznie
- * przez magistrale (docs/E1_URUCHOMIENIE.md).
+ * generowanego z common.yaml i protocol/device.yaml.
  *
- * Zakres obrazu E1 (pelna zgodnosc z testerem canconf jest kryterium E2):
- *   - zdarzenia BOOT, HEARTBEAT, SENSOR_FAULT / SENSOR_BACK, BUS_RECOVERED;
+ * Podzial (E2 krok 2.3):
+ *   - node_app  — inicjalizacja, zadania schedulera (wsc_sched): pomiar ADC,
+ *     telemetria, HEARTBEAT, status (wsc_status, zbocze CRITICAL_ALARM);
+ *     stan czujnikow; nastawy z parametrow;
+ *   - node_cmd  — dyspozytor komend REQUEST;
+ *   - node_tx   — nadawanie zdarzen, odpowiedzi i transferow STREAM.
+ *
+ * Zakres funkcji:
+ *   - zdarzenia BOOT, HEARTBEAT, SENSOR_FAULT / SENSOR_BACK, BUS_RECOVERED
+ *     (CAN i I2C), CONFIG_CHANGED, CRITICAL_ALARM;
  *   - telemetria: SUPPLY_VOLTAGE, SUPPLY_CURRENT, MCU_TEMP, VDDA; kanaly
  *     radiometryczne i TUBE_HV z VALID = 0 do E3/E4 (device.yaml);
  *   - komendy: PING, GET_INFO, GET_STATUS, GET_CAPABILITIES, READ_AVG,
  *     GET_TIME, SET_TIME, RESET, ENTER_BOOTLOADER, GET_COUNTERS,
- *     CLEAR_COUNTERS oraz wlasne READ_RAW_COUNTS (tor zliczania) i
- *     GET_HV_STATUS (generator wylaczony, odczyt toru HV); pozostale
- *     -> ERR_UNKNOWN_CMD; SET_TIME_SYNC przyjmowane bez odpowiedzi;
- *   - E2 (od build 3): parametry z NVM (wsc_config + strona 0x0803F800),
- *     READ_PARAM, WRITE_PARAM (blokada CAL_LOCK, zdarzenie CONFIG_CHANGED,
- *     zmiana dziala od razu), SAVE_CONFIG, LOAD_DEFAULTS, LIST_PARAMS,
- *     LIST_CHANNELS;
+ *     CLEAR_COUNTERS, READ_PARAM, WRITE_PARAM, SAVE_CONFIG, LOAD_DEFAULTS,
+ *     LIST_PARAMS, LIST_CHANNELS oraz wlasne READ_RAW_COUNTS (tor zliczania)
+ *     i GET_HV_STATUS; pozostale -> ERR_UNKNOWN_CMD; SET_TIME_SYNC
+ *     przyjmowane bez odpowiedzi;
  *   - CAPABILITIES zglasza wylacznie zaimplementowane zdolnosci
- *     (NODE_CAPABILITIES = 0x0000_05DD).
+ *     (NODE_CAPABILITIES).
  *
  * Generator HV pozostaje wylaczony: TIM2 nie jest uruchamiany, PA2 (bramka
  * klucza) trzymana nisko przez R7 (ADR 0003 p. 5).
- *
  */
 #ifndef NODE_APP_H
 #define NODE_APP_H
 
 #include "main.h"
+#include "protocol_gen.h"
+#include <stdbool.h>
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
+/* Zdolnosci obrazu — tylko to, co zaimplementowane (CONFORMANCE.md).
+ * Docelowa maska MPC_CAPABILITIES z device.yaml osiagana etapami E2-E5. */
+#define NODE_CAPABILITIES (MPC_CAP_TELEMETRY | MPC_CAP_PARAMS_NV | MPC_CAP_RTC | \
+                           MPC_CAP_BOOTLOADER | MPC_CAP_LIST_PARAMS | \
+                           MPC_CAP_LIST_CHANNELS | MPC_CAP_COUNTERS | MPC_CAP_CAL_LOCK)
+
 void node_app_init(void);
 void node_app_poll(void);
+
+/* --- dla node_cmd --- */
+
+/** Przeniesienie parametrow na peryferia i zadania (po WRITE_PARAM, LOAD_DEFAULTS). */
+void node_app_apply_params(void);
+
+/** Wartosc kanalu w jednostkach rejestru wielkosci; false = kanal nieznany. */
+bool node_app_channel_value(uint8_t qty, int32_t *value, uint8_t *flags);
+
+/** Reset po nadaniu odpowiedzi; to_bootloader — z zadaniem wejscia do BL. */
+void node_app_request_reset(bool to_bootloader);
+
+/** Biezacy obraz GET_STATUS. */
+void node_app_status(uint8_t st[MPC_STATUS_LEN]);
+
+/** Zerowanie licznikow GET_COUNTERS (CAN, I2C). */
+void node_app_clear_counters(void);
 
 #ifdef __cplusplus
 }

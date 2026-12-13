@@ -28,7 +28,7 @@ extern "C" {
 #define MPC_FW_VERSION_MINOR  0u
 #define MPC_HW_VERSION_MAJOR  1u
 #define MPC_HW_VERSION_MINOR  0u
-#define MPC_BUILD_REVISION    3u
+#define MPC_BUILD_REVISION    4u
 #define MPC_CAPABILITIES      0x000437FFu
 
 #define MPC_CAN_BITRATE       500000u
