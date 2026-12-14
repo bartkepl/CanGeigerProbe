@@ -20,6 +20,7 @@
 #include "wsc_sched.h"
 #include "wsc_selftest.h"
 #include "wsc_status.h"
+#include "wsc_timesync.h"
 #include "wsc_watchdog.h"
 #include <string.h>
 
@@ -41,6 +42,7 @@ extern LPTIM_HandleTypeDef hlptim1;
 #define RESET_DELAY_MS       60u
 #define BL_DELAY_MS          200u
 #define VDDA_NOMINAL_MV      3300u
+#define ADDR_PROBE_MS        250u   /* okno odpowiedzi na PING wlasnego adresu */
 
 #define BL_BOOT_REQ_ADDR     0x10000000u
 #define BL_BOOT_REQ_MAGIC    0xB00710ADu
@@ -55,7 +57,10 @@ static uint32_t  s_vdda_mv = VDDA_NOMINAL_MV;
 static uint8_t   s_seq[MPC_CHANNEL_COUNT];
 
 static uint8_t   s_reset_cause;
-static bool      s_time_synced;    /* SET_TIME od startu (ERR2.TIME_UNSYNCED) */
+static bool      s_addr_conflict;  /* inny wezel o tym samym NODE (ERR2.ADDR_CONFLICT) */
+static bool      s_probe_pending;  /* PING wlasnego adresu w toku              */
+static uint32_t  s_probe_t0;
+static bool      s_time_set;       /* SET_TIME od startu (waznosc RTC dla CAL_DATE) */
 static sensor_state_t s_sensor[MPC_SENSOR_COUNT];
 
 static bool      s_reset_pending;
@@ -77,6 +82,60 @@ static int32_t cfg(uint8_t id, int32_t fallback)
     return v;
 }
 
+/* --------------------------------------------------------------------------- */
+/*  Taktowanie bitu CAN (CanBusCommon ADR 0009, PLAN.md §9): BS1 5 / BS2 2 /
+ *  SJW 2, probkowanie 75 %, tolerancja zegara ~0,98 % — jak bootloader.
+ *  Aplikacja pracuje na MSI korygowanym z LSE, ale bez LSE (brak MCP79410,
+ *  blad trimu) zostaje niekorygowany MSI ~0,5 %; uklad CubeMX BS1 6 / BS2 1 /
+ *  SJW 1 ma tolerancje 0,48 %. Wymuszane niezaleznie od .ioc, przed
+ *  HAL_CAN_Start (INRQ ustawiony), tylko gdy PCLK1 = n x 4 MHz. Restart po
+ *  bus-off (HAL_CAN_Stop/Start) BTR nie zmienia. */
+#define CAN_TQ_HZ  (8u * 500000u)
+
+static void can_bit_timing(CAN_HandleTypeDef *h)
+{
+    const uint32_t pclk = HAL_RCC_GetPCLK1Freq();
+    if (pclk == 0u || (pclk % CAN_TQ_HZ) != 0u || (pclk / CAN_TQ_HZ) > 1024u) {
+        return;
+    }
+    const uint32_t presc = pclk / CAN_TQ_HZ;
+    const uint32_t keep = h->Instance->BTR & (CAN_BTR_SILM | CAN_BTR_LBKM);
+    h->Instance->BTR = keep | CAN_SJW_2TQ | CAN_BS1_5TQ | CAN_BS2_2TQ | (presc - 1u);
+    h->Init.Prescaler     = presc;
+    h->Init.SyncJumpWidth = CAN_SJW_2TQ;
+    h->Init.TimeSeg1      = CAN_BS1_5TQ;
+    h->Init.TimeSeg2      = CAN_BS2_2TQ;
+}
+
+/* --------------------------------------------------------------------------- */
+/*  Konflikt adresow (CanBusCommon: universal_events.ADDR_CONFLICT).
+ *  Po starcie i po zmianie NODE_ID wezel wysyla PING na wlasny adres; do konca
+ *  okna ADDR_PROBE_MS telemetria czeka. Konfliktem jest kazda odebrana ramka
+ *  inna niz REQUEST z polem NODE rownym wlasnemu adresowi — odpowiedz na PING
+ *  albo pozniej telemetria, zdarzenie czy odpowiedz drugiego wezla (bxCAN nie
+ *  odbiera wlasnych ramek). Wtedy: jedno zdarzenie ADDR_CONFLICT, flaga
+ *  ERR2.ADDR_CONFLICT, telemetria wstrzymana, REQUEST obslugiwane dalej.
+ *  Adresu wezel nie zmienia sam; konflikt kasuje dopiero zmiana NODE_ID. */
+static void addr_probe_start(void)
+{
+    s_addr_conflict = false;
+    s_probe_pending = true;
+    s_probe_t0 = HAL_GetTick();
+    (void)wsc_can_send(MPC_ID_PACK(MPC_FUNC_REQUEST, node_tx_node(), MPC_REQ_PING, 0u), NULL, 0u);
+}
+
+static void addr_check_frame(const wsc_frame_t *f)
+{
+    if (s_addr_conflict || MPC_ID_FUNC(f->id) == MPC_FUNC_REQUEST
+        || MPC_ID_NODE(f->id) != node_tx_node()) {
+        return;
+    }
+    s_addr_conflict = true;
+    s_probe_pending = false;
+    const uint8_t d[MPC_EVT_ADDR_CONFLICT_LEN] = { node_tx_node() };
+    node_tx_event(MPC_EVTSRC_SYSTEM, MPC_EVT_ADDR_CONFLICT, d, sizeof(d));
+}
+
 /* Przeniesienie parametrow na peryferia i zadania. Wolane po starcie,
  * po WRITE_PARAM i po LOAD_DEFAULTS — zmiana dziala od razu (common.yaml). */
 void node_app_apply_params(void)
@@ -85,6 +144,7 @@ void node_app_apply_params(void)
     if (node != node_tx_node()) {
         node_tx_set_node(node);
         wsc_can_set_node(node);
+        addr_probe_start();          /* nowy adres: konflikt od nowa */
     }
     wsc_sched_set_period(s_task_tlm, (uint32_t)cfg(MPC_PARAM_TELEMETRY_PERIOD, 2000));
     wsc_sched_set_period(s_task_hb,  (uint32_t)cfg(MPC_PARAM_HEARTBEAT_PERIOD, 10000));
@@ -145,12 +205,30 @@ static uint8_t post_mask(void)
 
 void node_app_note_time_set(void)
 {
-    s_time_synced = true;
+    s_time_set = true;
 }
 
+/* RTC ustawiony od startu: SET_TIME albo przyjete SET_TIME_SYNC (czas.md). */
 bool node_app_time_synced(void)
 {
-    return s_time_synced;
+    return s_time_set || wsc_timesync_ever();
+}
+
+/* Zapis RTC z odbiornika osi czasu (wsc_timesync, pelna sekunda). Transakcja
+ * blokujaca HAL — tylko przy wolnej kolejce I2C; inaczej blad liczony
+ * w wsc_timesync_rtc_errors, nastepna ramka zrodla zapisze ponownie. */
+static bool rtc_set_unix(uint32_t unix_s)
+{
+    if (!wsc_i2c_idle()) { return false; }
+    const bool ok = wsc_mcp79410_set_unix(unix_s);
+    wsc_i2c_report(ok);
+    return ok;
+}
+
+/* SET_TIME_SYNC (rozgloszenie, ARG = adres zrodla): bez odpowiedzi. */
+void node_app_time_sync_rx(uint8_t src, const uint8_t *data, uint8_t len)
+{
+    wsc_timesync_rx(src, data, len, HAL_GetTick());
 }
 
 uint8_t node_app_sensor_status(uint8_t idx)
@@ -164,21 +242,24 @@ uint8_t node_app_sensor_status(uint8_t idx)
 }
 
 /* GET_STATUS_EXT, 13 B (rewizja 2.1). SYS2 = 0: warstwa wspolna nie definiuje
- * flag w tym bajcie. Os czasu (TIME_SOURCE/TIME_AGE_S) od E2 krok 2.6. */
+ * flag w tym bajcie. TIME_SOURCE/TIME_AGE_S z odbiornika osi czasu (wsc_timesync). */
 void node_app_status_ext(uint8_t d[MPC_STATUS_EXT_LEN])
 {
     memset(d, 0, MPC_STATUS_EXT_LEN);
     uint8_t err2 = 0u;
     if (cfg(MPC_PARAM_CAL_LOCK, 1) != 0)                 { err2 |= MPC_STATUS_ERR2_CAL_LOCKED; }
-    if (!s_time_synced)                                  { err2 |= MPC_STATUS_ERR2_TIME_UNSYNCED; }
+    /* CONFORMANCE 2.1: TIME_UNSYNCED dokladnie wtedy, gdy TIME_SOURCE = 0xFF
+     * (brak przyjetego SET_TIME_SYNC); reczne SET_TIME tej flagi nie kasuje. */
+    if (wsc_timesync_source() == MPC_TIME_SOURCE_NONE)   { err2 |= MPC_STATUS_ERR2_TIME_UNSYNCED; }
     if (wsc_safety_fault_count() >= RESET_LOOP_FAULTS)   { err2 |= MPC_STATUS_ERR2_RESET_LOOP; }
+    if (s_addr_conflict)                                 { err2 |= MPC_STATUS_ERR2_ADDR_CONFLICT; }
     d[MPC_STATUS_EXT_OFF_ERR2] = err2;
     put_u32(&d[MPC_STATUS_EXT_OFF_UPTIME_S], HAL_GetTick() / 1000u);
     put_u16(&d[MPC_STATUS_EXT_OFF_BOOT_COUNT], wsc_safety_boot_count());
     d[MPC_STATUS_EXT_OFF_LAST_FAULT]  = wsc_safety_last_fault();
     d[MPC_STATUS_EXT_OFF_POST_MASK]   = post_mask();
-    d[MPC_STATUS_EXT_OFF_TIME_SOURCE] = MPC_TIME_SOURCE_NONE;
-    put_u16(&d[MPC_STATUS_EXT_OFF_TIME_AGE_S], 0xFFFFu);
+    d[MPC_STATUS_EXT_OFF_TIME_SOURCE] = wsc_timesync_source();
+    put_u16(&d[MPC_STATUS_EXT_OFF_TIME_AGE_S], wsc_timesync_age_s(HAL_GetTick()));
 }
 
 /* --------------------------------------------------------------------------- */
@@ -237,6 +318,7 @@ bool node_app_channel_value(uint8_t qty, int32_t *value, uint8_t *flags)
 static void task_telemetry(void *ctx)
 {
     (void)ctx;
+    if (s_addr_conflict || s_probe_pending) { return; }   /* REQUEST dziala dalej */
     for (uint32_t i = 0; i < MPC_CHANNEL_COUNT; ++i) {
         const uint8_t qty = mpc_channel_ids[i];
         int32_t v;
@@ -263,6 +345,7 @@ static void task_heartbeat(void *ctx)
     if (wsc_safety_stack_free() < STACK_LOW_B)         { fl |= MPC_EVT_HEARTBEAT_FLAGS_STACK_LOW; }
     if (wsc_safety_fault_count() >= RESET_LOOP_FAULTS) { fl |= MPC_EVT_HEARTBEAT_FLAGS_RESET_LOOP; }
     if (post_mask() != 0u)                             { fl |= MPC_EVT_HEARTBEAT_FLAGS_SELFTEST; }
+    if (wsc_timesync_synced(HAL_GetTick()))            { fl |= MPC_EVT_HEARTBEAT_FLAGS_TIME_SYNCED; }
 
     uint8_t d[MPC_EVT_HEARTBEAT_LEN];
     memset(d, 0, sizeof(d));
@@ -366,6 +449,7 @@ void node_app_init(void)
     wsc_status_set_rtc_ok(rtc_ok);
     wsc_status_set_i2c_ok(rtc_ok);
     (void)wsc_clock_lse_trim(1000u);
+    wsc_timesync_init(rtc_set_unix);
 
     memset(s_sensor, 0, sizeof(s_sensor));   /* GM_TUBE: SS_NONE do E5 (brak HV i tuby) */
 
@@ -374,6 +458,7 @@ void node_app_init(void)
     /* Prog wzgledem VDDA nominalnego; korekta po pierwszym pomiarze VDDA. */
     gm_count_init(&hdac1, &hcomp1, &hlptim1,
                   (uint16_t)cfg(MPC_PARAM_COMP_THRESHOLD, 2400), VDDA_NOMINAL_MV);
+    can_bit_timing(&hcan1);
     wsc_can_init(&hcan1, node);
 
     wsc_sched_init();
@@ -385,6 +470,7 @@ void node_app_init(void)
     node_app_apply_params();
 
     send_boot();
+    addr_probe_start();
     s_adc_last = HAL_GetTick();
     node_adc_start();
 
@@ -401,6 +487,10 @@ void node_app_poll(void)
     wsc_frame_t f;
     while (wsc_can_recv(&f)) {
         if (MPC_ID_FUNC(f.id) == MPC_FUNC_REQUEST) { node_cmd_handle(&f); }
+        else                                       { addr_check_frame(&f); }
+    }
+    if (s_probe_pending && (uint32_t)(now - s_probe_t0) >= ADDR_PROBE_MS) {
+        s_probe_pending = false;
     }
 
     (void)gm_count_total();   /* dolicza przyrost CNT; odczyt co <= 1 ms */
@@ -432,6 +522,7 @@ void node_app_poll(void)
         node_tx_event(MPC_EVTSRC_SYSTEM, MPC_EVT_BUS_RECOVERED, NULL, 0u);
     }
 
+    wsc_timesync_run(now);
     wsc_sched_run(now);
     wsc_can_poll();
 

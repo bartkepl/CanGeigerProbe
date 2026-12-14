@@ -401,8 +401,9 @@ void node_cmd_handle(const wsc_frame_t *f)
             break;
 
         case MPC_REQ_SET_TIME_SYNC:
-            /* Rozgloszenie bez odpowiedzi (CONFORMANCE). Odbiornik czasu
-             * poziomu 1 (TIME_SYNC) w E2 krok 2.6. */
+            /* Rozgloszenie bez odpowiedzi (CONFORMANCE); odbiornik osi
+             * czasu poziomu 1 (TIME_SYNC, ADR 0007 CanBusCommon). */
+            node_app_time_sync_rx(arg, f->data, f->dlc);
             break;
 
         case MPC_REQ_READ_RAW_COUNTS: cmd_read_raw_counts(arg); break;

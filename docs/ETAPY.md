@@ -54,19 +54,38 @@ i aktualizacją zgłoszenia modułu sondy w skrzynce CanSensorHub:
 | 2.4 | niezawodność: `wsc_safety` (obsługa wyjątków, rekord `.noinit`, licznik startów, ostatni błąd, pętla resetów, PVD `VDD_LOW`, znacznik stosu), `wsc_selftest` (POST RAM, CRC flash na starcie i okresowo, CPU, zegar; `SELF_TEST`), `wsc_watchdog` (IWDG ok. 2 s, odświeżanie także w `send_wait`); pola `BOOT` i `HEARTBEAT.FLAGS` z rzeczywistych źródeł; `GET_STATUS_EXT` 13 B; HV wyłączane przy każdym błędzie (reset → PA2 w stanie wysokiej impedancji, R7 trzyma bramkę nisko) — **wykonany 2026-12-13** (`app-v0.0-build5`), sprawdzenie na sprzęcie w toku | `STATUS_EXT`, `SELF_TEST` → `0x27DD` |
 | 2.5 | czujniki: `LIST_SENSORS`, `READ_SENSOR` (6 B) dla `SUPPLY_MON`, `MCU`, `HV_MONITOR`; `CAL_*` c0 + c1·x i `CAL_POINT` liczony w węźle, `CAL_DATE` ([ADR 0004](adr/0004-kalibracja-torow-mcu.md)); filtr IQM na serii 16 skanów; `MEASURE_PERIOD` — **wykonany 2026-12-13** (`app-v0.0-build6`). Impulsowe włączanie INA186 czeka na pomiar E1 krok 7 (INA186 włączony na stałe) | `SENSORS` → `0x27DF` |
 | 2.5a | przejście na rewizję 2.2 i wspólną bazę firmware CanBusCommon (ADR 0010, 0011): `CAL_POINT` 0x83 → 0x23 (`wsc_cal`, odpowiedź z `SPREAD`), `CAL_DATE` 0x38 → 0x0D, `calibration_channels`, okno CAL_POINT = 8 pełnych pomiarów bez nasycenia, para A/B wygasa po 600 s; `wsc_*` z `common/firmware`, `wsc_port.h`; POST CRC względem metadanych BL w `wsc_selftest` — **wykonany 2026-12-14** (`app-v0.0-build7`, app_len 34952, CRC 0xE94031BF) | `CAL_POINT` → `0x4027DF` |
-| 2.6 | odbiorca osi czasu poziomu 1 (CanBusCommon ADR 0007) na `wsc_timesync` z bazy wspólnej: wybór źródła, `TIME_SOURCE`/`TIME_AGE_S`, `TIME_SYNCED`, zapis MCP79410 na pełnej sekundzie; badanie z Hubem jako źródłem (ARG 0xFE), później z CanGnssNode | `TIME_SYNC` |
-| 2.7 | wykrywanie konfliktu adresu (`ADDR_CONFLICT`) | — |
-| 2.8 | taktowanie bitu CAN aplikacji BS1 5 / BS2 2 / SJW 2 (jak bootloader, PLAN.md §9; wymaganie CanBusCommon ADR 0009 dla pracy na niekorygowanym MSI); przegląd `LOW_POWER` | — |
-| 2.9 | `canconf` 1.1.0 poziom `full`, przegląd ręczny `CONFORMANCE.md`, wydanie `app-v0.1` | — |
+| 2.6 | odbiorca osi czasu poziomu 1 (CanBusCommon ADR 0007) na `wsc_timesync`: reguła wyboru źródła, `TIME_SOURCE`/`TIME_AGE_S` w `GET_STATUS_EXT`, `ERR2.TIME_UNSYNCED` ⇔ `TIME_SOURCE` = 0xFF, bit `TIME_SYNCED` w HEARTBEAT, zapis MCP79410 na pełnej sekundzie (przy zajętej kolejce I2C zapis pominięty, następna ramka źródła zapisze) — **wykonany 2026-12-14** (`app-v0.0-build8`). Badanie z Hubem jako źródłem (ARG 0xFE), później z CanGnssNode — na sprzęcie | `TIME_SYNC` |
+| 2.7 | konflikt adresu: PING na własny adres po starcie i po zmianie `NODE_ID`, telemetria czeka 250 ms; konfliktem jest każda odebrana ramka inna niż REQUEST z własnym `NODE` (także później, nie tylko w oknie). Zdarzenie `ADDR_CONFLICT` (raz), `ERR2.ADDR_CONFLICT`, telemetria wstrzymana, REQUEST działa; adres zmienia tylko operator — **wykonany 2026-12-14** (`app-v0.0-build8`) | `ADDR_CONFLICT_DETECT` |
+| 2.8 | taktowanie bitu CAN aplikacji BS1 5 / BS2 2 / SJW 2 (ADR 0009 CanBusCommon) wymuszane w `node_app.c` (`can_bit_timing`) przed `HAL_CAN_Start`, niezależnie od `.ioc` (jak `bl_can.c`); `.ioc` aplikacji ma nadal 6/1/1 — do wyrównania w CubeMX przy najbliższej regeneracji. Przegląd `LOW_POWER`: `WFI` po każdym obiegu pętli, budzi SysTick 1 ms, CAN, DMA ADC; opóźnienie obsługi ≤ 1 ms, odczyt LPTIM1 co ≤ 1 ms zachowany — bez zmian w kodzie; dalsze oszczędności (wyłączenie zegarów nieużywanych peryferiów w Sleep, `FLASH_ACR_SLEEP_PD`) dopiero po pomiarze prądu w E1 — **wykonany 2026-12-14** (`app-v0.0-build8`) | — |
+| 2.9 | przegląd ręczny `CONFORMANCE.md` — **wykonany 2026-12-14**, [ZGODNOSC.md](ZGODNOSC.md); na sprzęcie: `canconf` 1.2.0 poziom `full` (raport do ZGODNOSC.md), procedura odbiorcza (lista niżej), potem wydanie `app-v0.1` | — |
 
 Wymagania wobec hostów (moduł sondy, Hub jako źródło czasu) idą zgłoszeniami
 do skrzynki `CanSensorHub/.local/zgloszenia/`.
 
-Badanie: `canconf` 1.1.0 poziom `full` na magistrali z MPSWP i MPCC,
+Badanie: `canconf` 1.2.0 poziom `full` na magistrali z MPSWP i MPCC,
 w tym grupa `SYN` z wzorcem czasu symulowanym przez host.
 
-Przegląd ręczny `CONFORMANCE.md` (CanBusCommon) — m.in. `TransmitFifoPriority`
-i automatyczna retransmisja (ADR 0008) w `main.c` obu projektów.
+Lista odbiorcza obrazu `app-v0.0-build8` (na sprzęcie, przed `app-v0.1`):
+
+1. Pierwszy start: konfiguracja domyślna (zmiana układu parametrów od build 7).
+2. `GET_INFO`: `CAPABILITIES` = 0x005037DF, build_revision 8.
+3. BOOT: `POST_MASK` = 0, `LAST_FAULT` = 0; `RESET` zwiększa `BOOT_COUNT`
+   i ustawia `SOFT`; brak samoczynnych resetów (IWDG) przez ≥ 10 min.
+4. `SELF_TEST` = 0; `GET_STATUS_EXT` 13 B: `TIME_SOURCE` = 0xFF,
+   `TIME_AGE_S` = 0xFFFF, `ERR2.TIME_UNSYNCED` = 1 przed synchronizacją.
+5. Hub nadaje `SET_TIME_SYNC` (ARG 0xFE): brak odpowiedzi węzła;
+   `TIME_SOURCE` = 0xFE, `TIME_AGE_S` rośnie od 0, `TIME_UNSYNCED` = 0,
+   HEARTBEAT z `TIME_SYNCED`; `GET_TIME` zgodny z hostem co do sekundy.
+6. Konflikt adresu: drugi węzeł (np. MPCC) przestawiony na 0x30 albo sonda
+   na adres MPCC → `ADDR_CONFLICT` raz, telemetria ustaje, `GET_STATUS_EXT`
+   z `ERR2.ADDR_CONFLICT`, sonda nadal odpowiada; `WRITE_PARAM` `NODE_ID`
+   na wolny adres → telemetria wraca.
+7. Taktowanie bitu: oscyloskop/analizator — punkt próbkowania 75 %
+   (BS1 5 / BS2 2); praca z MPSWP i MPCC bez błędów (`GET_COUNTERS`).
+8. `CAL_POINT` A/B dla `SUPPLY_VOLTAGE` z HP 34401A (kreator Huba),
+   weryfikacja w trzecim punkcie wg ADR 0004.
+
+Przegląd ręczny `CONFORMANCE.md` (CanBusCommon): [ZGODNOSC.md](ZGODNOSC.md).
 
 Kryterium: 0 FAIL, lista kontrolna przeglądu ręcznego odhaczona, obraz
 `app-v0.1` w `releases/`.
