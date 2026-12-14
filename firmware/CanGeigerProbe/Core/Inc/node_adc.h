@@ -74,9 +74,10 @@ const node_adc_t *node_adc_get(void);
 /** Wspolczynniki toru: c0 w jednostkach wyniku (mV, uA, 0,1 V), c1 bezwymiarowe. */
 void node_adc_set_cal(node_adc_cal_t ch, float c0, float c1);
 
-/** Srednia wartosci nominalnych (bez korekcji) z ostatnich pomiarow toru.
- *  false, gdy brak pomiarow. n_out (moze byc NULL) — liczba pomiarow w sredniej. */
-bool node_adc_nominal_avg(node_adc_cal_t ch, float *avg, uint8_t *n_out);
+/** Okno CAL_POINT: srednia wartosci nominalnych (bez korekcji) z ostatnich
+ *  8 pomiarow toru i rozrzut max - min (spread moze byc NULL), w jednostkach
+ *  wielkosci. false, gdy okno niepelne albo ktorys pomiar okna nasycony. */
+bool node_adc_nominal(node_adc_cal_t ch, float *avg, float *spread);
 
 #ifdef __cplusplus
 }

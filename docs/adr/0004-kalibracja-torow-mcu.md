@@ -1,10 +1,20 @@
 # ADR 0004 — Kalibracja torów pomiarowych MCU
 
-**Stan:** przyjęta
+**Stan:** przyjęta; punkty 4–5 (protokół) zastąpione 2026-12-14 przez ADR 0010 CanBusCommon
 **Data:** 2026-12-13
 **Dotyczy:** `node_adc` (korekcja), parametry `CAL_VIN_*`, `CAL_ISENS_*`,
 `CAL_HV_*`, `CAL_DATE`, komenda urządzenia `CAL_POINT`, procedura
 kalibracji z multimetrem HP 34401A, sonda HV
+
+> **Zmiana 2026-12-14 (build 7).** Propozycja tej decyzji weszła do rdzenia
+> standardu w rewizji 2.2 (CanBusCommon ADR 0010): komenda `CAL_POINT` ma
+> teraz kod uniwersalny 0x23 (zdolność `CAL_POINT`), `CAL_DATE` jest
+> parametrem uniwersalnym 0x0D, tory opisuje sekcja `calibration_channels`
+> w `device.yaml`, a obliczenia robi wspólny moduł `wsc_cal`. Odpowiedź
+> ma 6 B (`X` + `SPREAD`, rozrzut 8 pomiarów okna); para A/B wygasa po
+> 600 s i po restarcie; okno niepełne lub nasycone daje `ERR_NOT_READY`.
+> Kody 0x83 i 0x38 poniżej są historyczne. Model, metrologia, kryteria
+> i sonda HV obowiązują bez zmian.
 
 ## Kontekst
 

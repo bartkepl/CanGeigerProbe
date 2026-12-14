@@ -36,6 +36,7 @@ static node_adc_t         s_out;
 static float   s_c0[NODE_ADC_CAL_N];
 static float   s_c1[NODE_ADC_CAL_N];
 static float   s_nom[NODE_ADC_CAL_N][NOM_HIST];
+static uint8_t s_nom_sat[NOM_HIST];   /* bit toru = nasycony w tym pomiarze */
 static uint8_t s_nom_head;
 static uint8_t s_nom_n;
 
@@ -160,9 +161,13 @@ static void compute(void)
     nom[NODE_ADC_CAL_ISENS] = r_i   * mv_per_lsb * ISENS_UA_PER_MV;
     nom[NODE_ADC_CAL_HV]    = r_hv  * mv_per_lsb * HV_DV_PER_MV;
 
+    const float raw_of[NODE_ADC_CAL_N] = { r_vin, r_i, r_hv };
+    uint8_t sat = 0u;
     for (uint32_t c = 0; c < NODE_ADC_CAL_N; ++c) {
         s_nom[c][s_nom_head] = nom[c];
+        if (raw_of[c] >= (float)ADC_SAT14) { sat |= (uint8_t)(1u << c); }
     }
+    s_nom_sat[s_nom_head] = sat;
     s_nom_head = (uint8_t)((s_nom_head + 1u) % NOM_HIST);
     if (s_nom_n < NOM_HIST) { s_nom_n++; }
 
@@ -205,14 +210,22 @@ const node_adc_t *node_adc_get(void)
     return &s_out;
 }
 
-bool node_adc_nominal_avg(node_adc_cal_t ch, float *avg, uint8_t *n_out)
+bool node_adc_nominal(node_adc_cal_t ch, float *avg, float *spread)
 {
-    if ((uint32_t)ch >= NODE_ADC_CAL_N || s_nom_n == 0u) {
-        return false;
+    if ((uint32_t)ch >= NODE_ADC_CAL_N || s_nom_n < NOM_HIST) {
+        return false;                             /* okno niepelne */
     }
-    float s = 0.0f;
-    for (uint32_t i = 0; i < s_nom_n; ++i) { s += s_nom[ch][i]; }
-    *avg = s / (float)s_nom_n;
-    if (n_out != NULL) { *n_out = s_nom_n; }
+    float sum = 0.0f;
+    float lo = s_nom[ch][0];
+    float hi = lo;
+    for (uint32_t i = 0; i < NOM_HIST; ++i) {
+        if ((s_nom_sat[i] & (1u << ch)) != 0u) { return false; }   /* nasycone */
+        const float v = s_nom[ch][i];
+        sum += v;
+        if (v < lo) { lo = v; }
+        if (v > hi) { hi = v; }
+    }
+    *avg = sum / (float)NOM_HIST;
+    if (spread != NULL) { *spread = hi - lo; }
     return true;
 }

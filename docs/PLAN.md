@@ -327,37 +327,34 @@ CanBusCommon ADR 0006).
 - **Skuteczność blankingu TIM2_OC3** — obejmuje wyłącznie czas przewodzenia
   klucza; zakłócenia przy wyłączeniu klucza wymagają sprawdzenia w E4.
 
-## 10. Baza wspólna z CanGnssNode
+## 10. Wspólna baza firmware (CanBusCommon `firmware/`)
 
-Sonda i CanGnssNode (ten sam MCU STM32L432KC, ten sam MCP79410 jako źródło
-LSE) mają wspólną bazę firmware. Plan bazy prowadzi ten dokument;
-CanGnssNode się do niego odwołuje.
+Od build 7 moduły `wsc_*` pochodzą ze wspólnej bazy CanBusCommon
+(ADR 0011, podmoduł `common/`, opis w `common/docs/firmware.md`).
+Wcześniej sonda miała kopie z MPCC `351806e` ze zmianami zapisanymi
+w historii tego rozdziału (commit `1813130` i następne); trafiły one do
+bazy wspólnej (`wsc_config`, `wsc_nvm_flash`, `wsc_can`, `wsc_status`,
+`wsc_cal` z `node_cal`).
 
-- Źródło modułów: MPCC, commit `351806e` — `wsc_sched`, `wsc_can`
-  (`send_wait`, `TX_DROPPED`), `wsc_config`, `wsc_nvm_flash`, `wsc_safety`,
-  `wsc_selftest`, `wsc_watchdog`, `wsc_status`, `wsc_i2c`, `wsc_mcp79410`,
-  `wsc_clock`, tor ADC z filtrem IQM.
-- Pliki `wsc_*` bazy są **identyczne** w obu repozytoriach. Różnice między
-  węzłami przechodzą przez parametry wywołań (uchwyty HAL, adres, maski,
-  liczby kanałów) i przez pliki węzła (`node_*`), nie przez `#ifdef`.
-- Filtry sprzętowe CAN (`NODE` ∈ {własny, 0xFF}, przeładowanie po zmianie
-  `NODE_ID`) i `TX_FRAMES` liczone przy `TXOK = 1` należą do bazy
-  (`wsc_can_init(hcan, node)`, `wsc_can_set_node(node)`).
-- Zmiana pliku bazy w jednym repozytorium jest przenoszona do drugiego
-  w tym samym kroku prac; pochodzenie każdego pliku zapisane jest w jego
-  nagłówku.
-
-Zmiany bazy względem MPCC `351806e` (do przeniesienia do CanGnssNode przy
-jego E2; pliki z CanGeigerProbe kopiowane bez zmian):
-
-| Plik | Zmiana | Commit |
-|---|---|---|
-| `wsc_can` | filtry sprzętowe `NODE` ∈ {własny, 0xFF}, `wsc_can_init(hcan, node)`, `wsc_can_set_node()`; `TX_FRAMES` przy `TXOK`; odświeżanie IWDG w `send_wait` przywrócone (w obrazie E1 CanGnssNode usunięte) | `8ba3a1e`, `84fd1cf` |
-| `wsc_i2c` | piny SCL/SDA odzysku magistrali w `wsc_i2c_init(hi2c, &pins)` (MPCC: na stałe PA9/PA10); `wsc_i2c_report(ok)` — transakcje blokujące HAL (`wsc_mcp79410`) liczone do błędów, 2 kolejne błędy → odzysk; `wsc_i2c_clear_counters()` | `93b1405` |
-| `wsc_status` | bez zależności od `wsc_sensors`/`wsc_adc` MPCC: stan czujników, ADC, I2C i VBAT podaje węzeł setterami (`wsc_status_set_sensors()` itd.); okno startowe w `wsc_status_init(grace_ms)` | `93b1405` |
-| `wsc_config` | zakresy typów bez znaku (u8/u16/u32) porównywane bez znaku — granica u32 > INT32_MAX (np. `ALARM_DOSE` 4 000 000 000, `CAL_DATE`) trafia do pola `int32_t` jako liczba ujemna i odrzucała każdy zapis; zgłoszone do CanBusCommon | `ecfa92e` |
-| `wsc_sched`, `wsc_safety`, `wsc_selftest`, `wsc_watchdog`, `wsc_nvm_flash`, `wsc_clock`, `wsc_mcp79410` | bez zmian | — |
+- Projekt CubeIDE łączy foldery `Core/WscInc` → `common/firmware/Inc`
+  i `Core/WscSrc` → `common/firmware/Src` (linked folders w `.project`,
+  ścieżka nagłówków `../Core/WscInc` w `.cproject`). Kopii w `Core/` nie ma
+  i nie wolno ich edytować; poprawki idą zgłoszeniem do CanBusCommon.
+- Konfiguracja płytki: `Core/Inc/wsc_port.h` — szablon bez zmian (NVM
+  strona 127, aplikacja od `0x08004000`, metadane BL `0x08003800`,
+  `WSC_SELFTEST_BL_META 1`, SRAM2 testowana w całości, kolejki CAN 16/16).
+- Używane moduły: `wsc_sched`, `wsc_config`, `wsc_nvm_flash`, `wsc_safety`,
+  `wsc_watchdog`, `wsc_can`, `wsc_clock`, `wsc_mcp79410`, `wsc_selftest`,
+  `wsc_status`, `wsc_cal`; `wsc_timesync` od kroku 2.6.
+- Poza bazą zostaje `Core/*/wsc_i2c.*` — kopia MPCC `351806e` ze zmianami
+  sondy: piny odzysku w `wsc_i2c_init(hi2c, &pins)`, `wsc_i2c_report(ok)`
+  dla transakcji blokujących HAL (`wsc_mcp79410`), `wsc_i2c_clear_counters()`.
+  Wspólna baza nie ma menedżera I2C; propozycja przeniesienia — do
+  zgłoszenia przez operatora.
+- Obraz wgrany przez SWD z pominięciem bootloadera przy pozostawionych
+  metadanych starszego obrazu zgłasza `POST_MASK.FLASH` (CRC niezgodne
+  z metadanymi) — zachowanie zamierzone `wsc_selftest`.
 
 Rekord `.noinit` (`wsc_safety`) leży nad pamięcią RAM bootloadera
-(BL do `0x20000694`, rekord od `0x20000974` w build 5), więc przeżywa
+(BL do `0x20000694`, rekord od `0x20000AE4` w build 7), więc przeżywa
 przejście BL → aplikacja.

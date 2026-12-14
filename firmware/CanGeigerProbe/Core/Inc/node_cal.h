@@ -1,7 +1,8 @@
 /**
  * @file    node_cal.h
- * @brief   Kalibracja torow pomiarowych MCU (ADR 0004): wspolczynniki CAL_*
- *          i komenda CAL_POINT liczona w wezle.
+ * @brief   Kalibracja torow MCU: porty wspolnego silnika wsc_cal (CAL_POINT
+ *          0x23, CAL_DATE 0x0D — rewizja 2.2, ADR 0010 CanBusCommon) i przeniesienie
+ *          wspolczynnikow CAL_* na tory node_adc. Metrologia: ADR 0004 sondy.
  */
 #ifndef NODE_CAL_H
 #define NODE_CAL_H
@@ -13,17 +14,11 @@
 extern "C" {
 #endif
 
-#define NODE_CAL_MAX_CHANGED 3u     /* C1, C0, CAL_DATE */
+/** Rejestracja portow w wsc_cal (okno nominalne, data z RTC, przeladowanie). */
+void node_cal_init(void);
 
 /** Przeniesienie parametrow CAL_* na tory node_adc (po starcie i zmianach). */
 void node_cal_apply_params(void);
-
-/** Obsluga CAL_POINT. qty = ARG, data/len = dane ramki.
- *  Zwraca kod statusu (MPC_OK / MPC_ERR_*); x_out — srednia nominalna wezla
- *  w jednostkach wielkosci (wazna przy MPC_OK). Po punkcie B changed[]
- *  zawiera id zmienionych parametrow (do zdarzen CONFIG_CHANGED). */
-uint8_t node_cal_point(uint8_t qty, const uint8_t *data, uint8_t len, int32_t *x_out,
-                       uint8_t changed[NODE_CAL_MAX_CHANGED], uint8_t *n_changed);
 
 #ifdef __cplusplus
 }

@@ -6,8 +6,8 @@ Regeneracja: python common/protocol/generate.py protocol/device.yaml
 
 Urzadzenie      : CanGeigerProbe (DEVICE_TYPE 0x0004)
 Profil wspolny  : 2
-Rewizja         : 2.1
-Skrot bazy      : 46c5b193bd6273b0"""
+Rewizja         : 2.2
+Skrot bazy      : 3a7233327025a3c7"""
 from __future__ import annotations
 import enum
 import struct
@@ -15,16 +15,16 @@ from dataclasses import dataclass
 
 PROFILE_VERSION = 2
 PROTO_VERSION = 1
-STANDARD_REVISION = "2.1"
-COMMON_BASE_HASH = "46c5b193bd6273b0"
+STANDARD_REVISION = "2.2"
+COMMON_BASE_HASH = "3a7233327025a3c7"
 DEVICE_TYPE = 0x0004
 DEVICE_NAME = "CanGeigerProbe"
 FW_VERSION_MAJOR = 0
 FW_VERSION_MINOR = 0
 HW_VERSION_MAJOR = 1
 HW_VERSION_MINOR = 0
-BUILD_REVISION = 6
-CAPABILITIES = 0x000437FF
+BUILD_REVISION = 7
+CAPABILITIES = 0x004437FF
 CAN_BITRATE = 500000
 CAN_ID_BITS = 29
 CAN_MAX_DLC = 8
@@ -111,10 +111,10 @@ class ReqOp(enum.IntEnum):
     GET_STATUS_EXT = 0x20
     SELF_TEST = 0x21
     CLEAR_COUNTERS = 0x22
+    CAL_POINT = 0x23
     RESET_DOSE = 0x80
     READ_RAW_COUNTS = 0x81
     GET_HV_STATUS = 0x82
-    CAL_POINT = 0x83
 
 class Status(enum.IntEnum):
     OK = 0x00
@@ -186,6 +186,7 @@ class Capability(enum.IntEnum):
     LIGHTNING = 0x80000
     TIME_SOURCE = 0x100000
     TIME_SYNC_PRECISE = 0x200000
+    CAL_POINT = 0x400000
 
 # ---- Bajty zabezpieczajace komend destrukcyjnych ----
 GUARD = {
@@ -324,6 +325,15 @@ TIME_SYNC_OFF_UNIX = 0
 TIME_SYNC_OFF_MS = 4
 TIME_SYNC_OFF_QUALITY = 6
 
+CAL_POINT_REQ_LEN = 5
+CAL_POINT_REQ_OFF_POINT = 0
+CAL_POINT_REQ_OFF_REF = 1
+
+CAL_POINT_RESP_LEN = 6
+CAL_POINT_RESP_LEN_MIN = 4
+CAL_POINT_RESP_OFF_X = 0
+CAL_POINT_RESP_OFF_SPREAD = 4
+
 TIME_SYNC_QUALITY_FIX = 1 << 0
 TIME_SYNC_QUALITY_PPS = 1 << 1
 TIME_SYNC_QUALITY_HOLDOVER = 1 << 2
@@ -334,6 +344,13 @@ TIME_SYNC_LEGACY_MIN_LEN = 4
 TIME_SYNC_SILENCE_PERIODS = 2
 TIME_SYNC_VALID_S = 3600
 TIME_SYNC_FOLLOW_UP_WINDOW_MS = 100
+
+# Tory kalibrowane przez CAL_POINT (rewizja 2.2): id wielkosci -> (C0, C1).
+CAL_CHANNELS = {
+    0x12: ('CAL_VIN_C0', 'CAL_VIN_C1'),   # SUPPLY_VOLTAGE
+    0x13: ('CAL_ISENS_C0', 'CAL_ISENS_C1'),   # SUPPLY_CURRENT
+    0x43: ('CAL_HV_C0', 'CAL_HV_C1'),   # TUBE_HV
+}
 
 # Status kazdego numeru zakresu bootloadera (ADR 0006).
 BOOTLOADER_OPCODES = {
@@ -502,6 +519,7 @@ PARAMS: list[ParamDesc] = [
     ParamDesc(0x07, 'LOW_POWER', 'u8', 'rw', 'nv', 0, 1, 1, '0/1', False, 'Usypianie rdzenia (WFI) miedzy zdarzeniami. Nie wplywa na timing.'),
     ParamDesc(0x09, 'CAL_LOCK', 'u8', 'rw', 'nv', 0, 1, 1, '0/1', False, 'Blokada zapisu parametrow kalibracyjnych. 1 = zablokowane (WRITE_PARAM na parametr oznaczony \'calibration\' zwraca ERR_READONLY). Domyslnie WLACZONA - metrologia wezla nie moze byc zmieniona jedna przypadkowa ramka. Zdjecie blokady jest swiadoma, osobna czynnoscia operatora.'),
     ParamDesc(0x0A, 'HEARTBEAT_PERIOD', 'u16', 'rw', 'nv', 1000, 60000, 10000, 'ms', False, 'Okres zdarzenia HEARTBEAT. Host uznaje wezel za utracony po braku HEARTBEAT przez 3 okresy.'),
+    ParamDesc(0x0D, 'CAL_DATE', 'u32', 'rw', 'nv', 0, 4294967295, 0, 's', True, 'Czas UNIX ostatniej kalibracji torow. Wpisywany przez wezel przy CAL_POINT B z RTC; 0, gdy zegar nie byl ustawiany od startu (SET_TIME ani przyjete SET_TIME_SYNC). Recznie przy CAL_LOCK = 0.'),
     ParamDesc(0x10, 'TUBE_TYPE', 'u8', 'rw', 'nv', 0, 1, 0, '-', False, 'Typ tuby: 0 = STS-5 (R12 4.7 MOhm), 1 = DOI-80 (R12 5.1 MOhm). Wybiera domyslne wartosci HV i czasu martwego przy LOAD_DEFAULTS.'),
     ParamDesc(0x11, 'HV_ENABLE', 'u8', 'rw', 'nv', 0, 1, 0, '0/1', False, 'Wlaczenie generatora HV. Domyslnie wylaczony; po HV_FAULT wymaga ponownego zapisu 1.'),
     ParamDesc(0x12, 'HV_SETPOINT', 'u16', 'rw', 'nv', 300, 500, 400, 'V', False, 'Nastawa napiecia anodowego.'),
@@ -522,7 +540,6 @@ PARAMS: list[ParamDesc] = [
     ParamDesc(0x35, 'CAL_VIN_C1', 'f32', 'rw', 'nv', 0.5, 1.5, 1.0, '-', True, 'Napiecie zasilania: wzmocnienie c1 wzgledem nominalnego dzielnika 11:1.'),
     ParamDesc(0x36, 'CAL_ISENS_C0', 'f32', 'rw', 'nv', -0.001, 0.001, 0.0, 'A', True, 'Prad zasilania: offset c0 (I = c1 * I_nom + c0).'),
     ParamDesc(0x37, 'CAL_ISENS_C1', 'f32', 'rw', 'nv', 0.5, 1.5, 1.0, '-', True, 'Prad zasilania: wzmocnienie c1 wzgledem nominalnego INA186A4 (G = 200, shunt 0.5 Ohm).'),
-    ParamDesc(0x38, 'CAL_DATE', 'u32', 'rw', 'nv', 0, 4294967295, 0, 's', True, 'Czas UNIX ostatniej kalibracji torow MCU. Wpisywany przez wezel przy CAL_POINT B z RTC (0, gdy zegar nie byl ustawiany od startu); recznie przy CAL_LOCK = 0.'),
 ]
 PARAM_BY_ID = {p.id: p for p in PARAMS}
 PARAM_BY_NAME = {p.name: p for p in PARAMS}

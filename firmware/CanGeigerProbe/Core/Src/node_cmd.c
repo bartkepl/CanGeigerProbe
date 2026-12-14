@@ -7,6 +7,7 @@
 #include "node_tx.h"
 #include "node_adc.h"
 #include "node_cal.h"
+#include "wsc_cal.h"
 #include "gm_count.h"
 #include "protocol_gen.h"
 #include "wsc_config.h"
@@ -92,17 +93,17 @@ static void cmd_read_sensor(uint8_t arg)
     }
 }
 
-/* CAL_POINT (ADR 0004): punkt kalibracji toru, wspolczynniki liczone w wezle. */
+/* CAL_POINT 0x23 (rewizja 2.2, ADR 0010): silnik wsc_cal, porty w node_cal. */
 static void cmd_cal_point(const wsc_frame_t *f, uint8_t arg)
 {
-    int32_t x = 0;
-    uint8_t changed[NODE_CAL_MAX_CHANGED];
+    uint8_t d[MPC_CAL_POINT_RESP_LEN];
+    uint8_t dlen = 0u;
+    uint8_t changed[WSC_CAL_MAX_CHANGED];
     uint8_t nch = 0u;
-    const uint8_t st = node_cal_point(arg, f->data, f->dlc, &x, changed, &nch);
+    const uint8_t st = wsc_cal_point(arg, f->data, f->dlc, HAL_GetTick(),
+                                     d, &dlen, changed, &nch);
     if (st != MPC_OK) { node_tx_response(MPC_REQ_CAL_POINT, arg, st, NULL, 0u); return; }
-    uint8_t d[4];
-    put_u32(d, (uint32_t)x);
-    node_tx_response(MPC_REQ_CAL_POINT, arg, MPC_OK, d, sizeof(d));
+    node_tx_response(MPC_REQ_CAL_POINT, arg, MPC_OK, d, dlen);
     for (uint8_t i = 0; i < nch; ++i) { send_config_changed(changed[i]); }
 }
 
@@ -394,6 +395,7 @@ void node_cmd_handle(const wsc_frame_t *f)
                 break;
             }
             wsc_config_load_defaults();
+            wsc_cal_reset();               /* porzucenie punktow A */
             node_tx_response(op, arg, MPC_OK, NULL, 0u);
             node_app_apply_params();
             break;

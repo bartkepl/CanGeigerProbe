@@ -22,8 +22,9 @@
  *     GET_TIME, SET_TIME, RESET, ENTER_BOOTLOADER, GET_COUNTERS,
  *     CLEAR_COUNTERS, READ_PARAM, WRITE_PARAM, SAVE_CONFIG, LOAD_DEFAULTS,
  *     LIST_PARAMS, LIST_CHANNELS, GET_STATUS_EXT, SELF_TEST, LIST_SENSORS,
- *     READ_SENSOR oraz wlasne READ_RAW_COUNTS (tor zliczania),
- *     GET_HV_STATUS i CAL_POINT (kalibracja torow MCU, ADR 0004); pozostale -> ERR_UNKNOWN_CMD; SET_TIME_SYNC
+ *     READ_SENSOR, CAL_POINT (wsc_cal, ADR 0010 CanBusCommon; metrologia
+ *     ADR 0004 sondy) oraz wlasne READ_RAW_COUNTS (tor zliczania)
+ *     i GET_HV_STATUS; pozostale -> ERR_UNKNOWN_CMD; SET_TIME_SYNC
  *     przyjmowane bez odpowiedzi;
  *   - niezawodnosc (E2 krok 2.4): wsc_safety (wyjatki -> rekord .noinit
  *     i reset, licznik startow, petla resetow, PVD, zapas stosu),
@@ -53,7 +54,8 @@ extern "C" {
 #define NODE_CAPABILITIES (MPC_CAP_TELEMETRY | MPC_CAP_PARAMS_NV | MPC_CAP_RTC | \
                            MPC_CAP_BOOTLOADER | MPC_CAP_LIST_PARAMS | \
                            MPC_CAP_LIST_CHANNELS | MPC_CAP_COUNTERS | MPC_CAP_CAL_LOCK | \
-                           MPC_CAP_STATUS_EXT | MPC_CAP_SELF_TEST | MPC_CAP_SENSORS)
+                           MPC_CAP_STATUS_EXT | MPC_CAP_SELF_TEST | MPC_CAP_SENSORS | \
+                           MPC_CAP_CAL_POINT)
 
 void node_app_init(void);
 void node_app_poll(void);

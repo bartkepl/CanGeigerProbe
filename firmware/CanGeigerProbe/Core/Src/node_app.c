@@ -42,11 +42,6 @@ extern LPTIM_HandleTypeDef hlptim1;
 #define BL_DELAY_MS          200u
 #define VDDA_NOMINAL_MV      3300u
 
-/* Metadane bootloadera (common/bootloader/bl.h) — do testu CRC obrazu. */
-#define BL_META_ADDR         0x08003800u
-#define BL_META_MAGIC        0x314D4C42u
-#define APP_BASE             0x08004000u
-#define APP_MAX              0x3B800u
 #define BL_BOOT_REQ_ADDR     0x10000000u
 #define BL_BOOT_REQ_MAGIC    0xB00710ADu
 
@@ -60,7 +55,6 @@ static uint32_t  s_vdda_mv = VDDA_NOMINAL_MV;
 static uint8_t   s_seq[MPC_CHANNEL_COUNT];
 
 static uint8_t   s_reset_cause;
-static uint8_t   s_meta_fail;      /* CRC obrazu niezgodna z metadanymi BL */
 static bool      s_time_synced;    /* SET_TIME od startu (ERR2.TIME_UNSYNCED) */
 static sensor_state_t s_sensor[MPC_SENSOR_COUNT];
 
@@ -136,45 +130,17 @@ static uint8_t read_reset_cause(void)
     return c;
 }
 
-/* CRC32 (zlib) obrazu wzgledem metadanych bootloadera, sprzetowa jednostka CRC.
- * Brak metadanych (obraz wgrany z pominieciem bootloadera) -> test pominiety.
- * Uzupelnia wsc_selftest: ten ustala wzorzec CRC przy starcie i wykrywa
- * pozniejsza zmiane, a tu obraz sprawdzany jest wzgledem wartosci z wgrania. */
-static bool post_flash(void)
-{
-    const uint32_t *meta = (const uint32_t *)BL_META_ADDR;
-    const uint32_t len = meta[1];
-    if (meta[0] != BL_META_MAGIC || len == 0u || len > APP_MAX) {
-        return true;
-    }
-    __HAL_RCC_CRC_CLK_ENABLE();
-    CRC->POL  = 0x04C11DB7u;
-    CRC->INIT = 0xFFFFFFFFu;
-    CRC->CR   = CRC_CR_REV_OUT | CRC_CR_REV_IN_0 | CRC_CR_RESET;   /* odwrocenie bajtow i wyniku */
-    const uint8_t *p = (const uint8_t *)APP_BASE;
-    for (uint32_t i = 0; i < len; ++i) {
-        *(volatile uint8_t *)&CRC->DR = p[i];
-    }
-    const uint32_t crc = CRC->DR ^ 0xFFFFFFFFu;
-    /* Przywrocenie konfiguracji domyslnej CRC (wsc_selftest uzywa jej bez zmian). */
-    CRC->POL  = 0x04C11DB7u;
-    CRC->INIT = 0xFFFFFFFFu;
-    CRC->CR   = CRC_CR_RESET;
-    return crc == meta[2];
-}
-
-/* Autotest: wsc_selftest (RAM SRAM2+SRAM1, wzorzec CRC flash, CPU, zegar)
- * i CRC obrazu wzgledem metadanych bootloadera. Przy starcie i na SELF_TEST. */
+/* Autotest wsc_selftest: RAM (SRAM2 + SRAM1), CRC obrazu wzgledem metadanych
+ * bootloadera (WSC_SELFTEST_BL_META) i wzorzec CRC, CPU, zegar.
+ * Przy starcie i na SELF_TEST. */
 uint8_t node_app_post(void)
 {
-    const bool meta_ok = post_flash();
-    s_meta_fail = meta_ok ? 0u : MPC_EVT_BOOT_POST_MASK_FLASH;
-    return (uint8_t)(wsc_selftest_post() | s_meta_fail);
+    return wsc_selftest_post();
 }
 
 static uint8_t post_mask(void)
 {
-    return (uint8_t)(wsc_selftest_fail() | s_meta_fail);
+    return wsc_selftest_fail();
 }
 
 void node_app_note_time_set(void)
@@ -404,6 +370,7 @@ void node_app_init(void)
     memset(s_sensor, 0, sizeof(s_sensor));   /* GM_TUBE: SS_NONE do E5 (brak HV i tuby) */
 
     node_adc_init(&hadc1);
+    node_cal_init();
     /* Prog wzgledem VDDA nominalnego; korekta po pierwszym pomiarze VDDA. */
     gm_count_init(&hdac1, &hcomp1, &hlptim1,
                   (uint16_t)cfg(MPC_PARAM_COMP_THRESHOLD, 2400), VDDA_NOMINAL_MV);
