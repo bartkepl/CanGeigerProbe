@@ -1,0 +1,24 @@
+===============================================================================
+ Obraz aplikacji
+===============================================================================
+ Wersja firmware : 0.0 (E2 kroki 2.6-2.9: os czasu poziom 1, konflikt adresu, bit CAN 5/2/2, przeglad zgodnosci)
+ Build revision  : 8
+ Commit zrodla   : 4b0fb1b
+ Kompilator      : GNU Tools for STM32 13.3 (CubeIDE 1.19), -Os -g
+
+-------------------------------------------------------------------------------
+ WARTOSCI DO BL_OP_VERIFY
+-------------------------------------------------------------------------------
+   app_len   = 36128      (0x8D20)
+   app_crc32 = 0x34A84245
+
+ Obraz wytworzono z wypelnieniem przerw 0xFF i dopelnieniem do wielokrotnosci
+ osmiu bajtow; postacie .bin i .hex opisuja identyczna zawartosc pamieci.
+
+ SHA-256:
+   CanGeigerProbe.bin       67e08079fa70bc148d315265ee090ca156b99cbb9808417d299367c106cdc2ac
+   CanGeigerProbe.elf       ba897dce4c09c863032c572224e0f873308a2d098d84fd94cc9664c58dce14e0
+
+-------------------------------------------------------------------------------
+ STATUS WERYFIKACJI:  [ ] niewykonana
+-------------------------------------------------------------------------------
