@@ -13,7 +13,7 @@ Oznaczenia:
 
 | Pozycja | Stan | Dowód |
 |---|---|---|
-| `CAPABILITIES` = zaimplementowane, komendy odpowiadają | OK, SPRZĘT | `NODE_CAPABILITIES` w `node_app.h` = 0x005037DF: TELEMETRY, SENSORS, PARAMS_NV, RTC, BOOTLOADER, LIST_PARAMS, LIST_CHANNELS, COUNTERS, CAL_LOCK, ADDR_CONFLICT_DETECT, STATUS_EXT, SELF_TEST, TIME_SYNC, CAL_POINT. `RADIOMETRY` jest w `device.yaml`, ale nie jest zgłaszana do E3 (ADR 0001 CanBusCommon) |
+| `CAPABILITIES` = zaimplementowane, komendy odpowiadają | OK, SPRZĘT | `NODE_CAPABILITIES` w `node_app.h` = 0x004037FF: TELEMETRY, SENSORS, PARAMS_NV, RTC, BOOTLOADER, LIST_PARAMS, LIST_CHANNELS, COUNTERS, CAL_LOCK, ADDR_CONFLICT_DETECT, STATUS_EXT, SELF_TEST, TIME_SYNC, CAL_POINT. `RADIOMETRY` jest w `device.yaml`, ale nie jest zgłaszana do E3 (ADR 0001 CanBusCommon) |
 | `GET_INFO` 28 B, bufor zerowany | OK | `cmd_get_info`: `memset` przed wypełnieniem |
 | `DEVICE_TYPE`/profil/zdolności zgodne z rejestrem | OK | walidator 94/94 (z kontrolami Huba), `device_types.yaml` 0x0004 |
 | `GET_STATUS` 7 B w jednej ramce | OK | `wsc_status_snapshot`, `MPC_STATUS_LEN` |
@@ -69,11 +69,11 @@ Oznaczenia:
 | Pozycja | Stan | Dowód |
 |---|---|---|
 | `generate.py --check` | OK | pliki generowane aktualne |
-| `canconf run` → ZGODNY | SPRZĘT | do wykonania; raport dołączyć tutaj |
+| `canconf run` → ZGODNY | SPRZĘT | 2026-12-14: NIEZGODNY z powodu jednego FAIL (`TLM-005`), który okazał się artefaktem rozpoczęcia badania; do powtórzenia, patrz niżej |
 | `tools/test_host_codec.py` | n/d | test repozytorium CanBusCommon |
 | Procedura odbiorcza na sprzęcie | SPRZĘT | lista kontrolna z `docs/ETAPY.md`, krok 2.9 |
 
-### Badanie na sprzęcie (do wykonania)
+### Badanie na sprzęcie
 
 ```
 cd common/tools/conformance
@@ -83,4 +83,27 @@ python -m canconf run --port COM5 --node 0x30 --level full
 Poziom `full` zmienia konfigurację (migawka i przywrócenie parametrów
 kalibracyjnych przy CAL-004). Po badaniu: `READ_PARAM` `CAL_LOCK` = 1.
 
-Raport: _(wkleić werdykt i listę FAIL/INFO)_
+#### Przebieg 1 — 2026-12-14, `app-v0.0-build8`
+
+- Raport lokalny: `releases/raport-app-v0.0-build8/2026-12-14_CanGeigerProbe_0x30.*` (poza git).
+- Przebieg: canconf 1.2.0, slcan COM29, 500 kbit/s, poziom `full`, na magistrali tylko sonda.
+- Wynik: **NIEZGODNY**: 105 PASS, 1 FAIL, 1 WARN, 11 SKIP, 8 INFO.
+- Odczyt: `CAPABILITIES` 0x004037FF, firmware 0.0 build 8, UID `2D004F000951353336383439`.
+
+| Kontrola | Werdykt | Ocena |
+|---|---|---|
+| `TLM-005` licznik sekwencji | FAIL | **Artefakt rozpoczęcia badania, nie błąd firmware.** Przed otwarciem adaptera sonda była sama na magistrali i żadna ramka nie dostawała ACK. Pierwsza ramka telemetrii była retransmitowana bez końca, a następne zapełniły bufor nadawczy: 15 miejsc w kolejce `wsc_can` (`WSC_CAN_TX_DEPTH` 16) i 3 skrzynki nadawcze, razem 18 ramek. `wsc_can_send` przy pełnej kolejce porzuca nowe ramki i zlicza je w `can_drop`. Po otwarciu adaptera w pierwszych 7,4 ms przyszło dokładnie 18 starych ramek: 8×SEQ 0x4D, 8×0x4E i 2×0x4F (przy okresie telemetrii 2 s). Pierwsza ramka bieżąca przyszła w 966 ms z SEQ 0x5C. Luka 79→92 to 13 cykli porzuconych przy braku ACK, a licznik poprawnie ją sygnalizuje. Licznik jest indeksowany pozycją kanału (`s_seq[i]`), a przez kolejne 89 okresów ciągłość jest pełna, także po restarcie w 6 s (BOOT, SEQ od 0) |
+| `CHN-005` READ_AVG a telemetria | WARN | Oba odczyty mają to samo źródło (`node_app_channel_value` → `node_adc_get`). Różnica w `SUPPLY_CURRENT` (6,95 mA w READ_AVG wobec 3,25 mA w ostatniej telemetrii) jest fizyczna: przy intensywnym nadawaniu podczas badania transceiver CAN pobiera więcej prądu. W telemetrii z samego badania jest 6,95–7,06 mA, w spoczynku stale 3,1–3,3 mA, a w ramce sprzed ACK (ciągła retransmisja) 13,4 mA. Potwierdzone przez operatora: po badaniu, gdy sonda została sama na magistrali, prąd wzrósł powyżej 12 mA, a po podłączeniu CanSensorHub (ACK) wrócił do ok. 3 mA |
+| `TIM-001` max 230 ms | INFO | `SELF_TEST` (pełny CRC flash i March SRAM). Standard nie ustala limitu |
+| `TIM-006` 1 przekroczenie limitu | INFO | sonda obecności `SET_TIME_SYNC`: brak odpowiedzi jest wymagany |
+| `CAL-004` | SKIP | wymaga `CAL_LOCK` = 0 ustawionego przez operatora |
+| `SYN-001…005` | SKIP | sonda nie jest wzorcem czasu (n/d) |
+| `PAR-011`, `SEN-010`, `TLM-006`, `TLM-008`, `EVT-006`, `WR-004` | SKIP | nie dotyczy tej konfiguracji |
+
+`LIST_SENSORS` z `GM_TUBE` = `ABSENT` przeszedł bez uwag.
+
+Do powtórzenia: przebieg bez starych ramek w buforze nadawczym sondy. Na
+przykład drugi węzeł (MPSWP/MPCC) na magistrali przez cały czas, albo
+uruchomienie canconf najpóźniej ok. 4 s po włączeniu zasilania sondy, zanim
+kolejka zdąży się przepełnić. Przy okazji `CAL_LOCK` = 0 przed badaniem, żeby
+objąć `CAL-004`, i `CAL_LOCK` = 1 po nim.

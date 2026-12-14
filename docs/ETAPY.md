@@ -68,7 +68,7 @@ w tym grupa `SYN` z wzorcem czasu symulowanym przez host.
 Lista odbiorcza obrazu `app-v0.0-build8` (na sprzęcie, przed `app-v0.1`):
 
 1. Pierwszy start: konfiguracja domyślna (zmiana układu parametrów od build 7).
-2. `GET_INFO`: `CAPABILITIES` = 0x005037DF, build_revision 8.
+2. `GET_INFO`: `CAPABILITIES` = 0x004037FF, build_revision 8 (potwierdzone canconf 2026-12-14).
 3. BOOT: `POST_MASK` = 0, `LAST_FAULT` = 0; `RESET` zwiększa `BOOT_COUNT`
    i ustawia `SOFT`; brak samoczynnych resetów (IWDG) przez ≥ 10 min.
 4. `SELF_TEST` = 0; `GET_STATUS_EXT` 13 B: `TIME_SOURCE` = 0xFF,
