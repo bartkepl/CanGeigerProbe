@@ -1,0 +1,24 @@
+===============================================================================
+ Obraz aplikacji
+===============================================================================
+ Wersja firmware : 0.0 (E2 krok 2.9a: tryb sam na magistrali, ADR 0013 CanBusCommon / ADR 0005)
+ Build revision  : 9
+ Commit zrodla   : a71eacb
+ Kompilator      : GNU Tools for STM32 13.3 (CubeIDE 1.19), -Os -g
+
+-------------------------------------------------------------------------------
+ WARTOSCI DO BL_OP_VERIFY
+-------------------------------------------------------------------------------
+   app_len   = 36680      (0x8F48)
+   app_crc32 = 0x03BBAB60
+
+ Obraz wytworzono z wypelnieniem przerw 0xFF i dopelnieniem do wielokrotnosci
+ osmiu bajtow; postacie .bin i .hex opisuja identyczna zawartosc pamieci.
+
+ SHA-256:
+   CanGeigerProbe.bin       18717d2090d90771cc641be364e82a4cd989b99e7499633381d9c00c45305b46
+   CanGeigerProbe.elf       cd7bbe20fd8409a2b638327293c931c8114783a400fd11b0d2743c7ebb11601f
+
+-------------------------------------------------------------------------------
+ STATUS WERYFIKACJI:  [ ] niewykonana
+-------------------------------------------------------------------------------
