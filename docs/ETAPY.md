@@ -84,6 +84,9 @@ Lista odbiorcza obrazu `app-v0.0-build8` (na sprzęcie, przed `app-v0.1`):
    (BS1 5 / BS2 2); praca z MPSWP i MPCC bez błędów (`GET_COUNTERS`).
 8. `CAL_POINT` A/B dla `SUPPLY_VOLTAGE` z HP 34401A (kreator Huba),
    weryfikacja w trzecim punkcie wg ADR 0004.
+9. Po wdrożeniu [ADR 0005](adr/0005-wezel-sam-na-magistrali.md): prąd sondy
+   samej na magistrali ok. 3 mA bez wahań (dziś > 12 mA), powrót do pracy
+   po podłączeniu Huba, brak paczki starych ramek.
 
 Przegląd ręczny `CONFORMANCE.md` (CanBusCommon): [ZGODNOSC.md](ZGODNOSC.md).
 
