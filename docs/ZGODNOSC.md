@@ -120,7 +120,7 @@ objąć `CAL-004`, i `CAL_LOCK` = 1 po nim.
 | Kontrola | Werdykt | Ocena |
 |---|---|---|
 | `TLM-005` licznik sekwencji | PASS | Licznik ciągły na 8 kanałach, a jedyne nieciągłości to restart (BOOT). Na początku zapisu nie ma paczki zaległych ramek. Pierwszą ramką od sondy jest HEARTBEAT (uptime 122 s) nadany zaraz po wyjściu z trybu „sam” (ADR 0005 / ADR 0013), co potwierdza działanie trybu na sprzęcie |
-| `CHN-005` READ_AVG a telemetria | WARN | Ograniczenie testera. canconf zestawia READ_AVG z ok. 1 s z **ostatnią** ramką telemetrii z całej sesji (3 min). `MCU_TEMP` 26,33 °C (READ_AVG, 947 ms) wobec 25,91 °C na końcu sesji, przy czym telemetria najbliższa w czasie (1121 ms) to 26,33 °C, wartość równa. `SUPPLY_CURRENT` 3,21 / 3,23 mA, czyli w build 9 bez wzrostu prądu w czasie badania. Zgłoszone do CanBusCommon (`2026-12-15-CanGeigerProbe-canconf-chn005.md`) |
+| `CHN-005` READ_AVG a telemetria | WARN | Ograniczenie testera. canconf zestawia READ_AVG z ok. 1 s z **ostatnią** ramką telemetrii z całej sesji (3 min). `MCU_TEMP` 26,33 °C (READ_AVG, 947 ms) wobec 25,91 °C na końcu sesji, przy czym telemetria najbliższa w czasie (1121 ms) to 26,33 °C, wartość równa. `SUPPLY_CURRENT` 3,21 / 3,23 mA, czyli w build 9 bez wzrostu prądu w czasie badania. Zgłoszone do CanBusCommon (`2026-12-15-CanGeigerProbe-canconf-chn005.md`), poprawione w canconf 1.3.1 (`531117b`, podmoduł podbity 2026-12-15) |
 | `TIM-001` max 232 ms | INFO | `SELF_TEST`, jak w przebiegu 1 |
 | `CAL-004` | SKIP | `CAL_LOCK` = 1 w czasie badania |
 | pozostałe SKIP | SKIP | jak w przebiegu 1 (n/d dla tej konfiguracji) |
