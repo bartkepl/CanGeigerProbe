@@ -1,0 +1,24 @@
+===============================================================================
+ Obraz aplikacji
+===============================================================================
+ Wersja firmware : 0.0 (E2 krok 2.5a: rewizja 2.2, CAL_POINT 0x23 przez wsc_cal, CAL_DATE 0x0D, wspolna baza firmware CanBusCommon)
+ Build revision  : 7
+ Commit zrodla   : aa62b03
+ Kompilator      : GNU Tools for STM32 13.3 (CubeIDE 1.19), -Os -g
+
+-------------------------------------------------------------------------------
+ WARTOSCI DO BL_OP_VERIFY
+-------------------------------------------------------------------------------
+   app_len   = 34952      (0x8888)
+   app_crc32 = 0xE94031BF
+
+ Obraz wytworzono z wypelnieniem przerw 0xFF i dopelnieniem do wielokrotnosci
+ osmiu bajtow; postacie .bin i .hex opisuja identyczna zawartosc pamieci.
+
+ SHA-256:
+   CanGeigerProbe.bin       89ae2a2d52f801238dc704c098d7d953fd8a15a1f142cf011df7d7b4dce40de5
+   CanGeigerProbe.elf       5ca183bde46839d2b186a6ac1db00d97dd69a6871bc093da6bf5a7a26df50287
+
+-------------------------------------------------------------------------------
+ STATUS WERYFIKACJI:  [ ] niewykonana
+-------------------------------------------------------------------------------
