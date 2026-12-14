@@ -37,6 +37,7 @@ Oznaczenia:
 | Automatyczna retransmisja (ADR 0008) | OK | aplikacja: `AutoRetransmission = ENABLE`; bootloader: `ENABLE` w `main.c`, wymuszane też przez wspólne `bl_can.c` |
 | Asembler hosta (kolejność, braki) | n/d | dotyczy hosta (CanSensorHub, canconf) |
 | Licznik sekwencji telemetrii wg pozycji kanału | OK | `task_telemetry`: `s_seq[i]` |
+| Węzeł bez potwierdzeń — tryb „sam” (ADR 0013) | OK, SPRZĘT | od build 9: wspólny `wsc_can` (podmoduł `86880b8`), sonda = HEARTBEAT, okres `HEARTBEAT_PERIOD` − 200 ms, telemetria wstrzymana z rosnącym SEQ, HEARTBEAT po `wsc_can_take_back()` ([ADR 0005](adr/0005-wezel-sam-na-magistrali.md)) |
 
 ## Numery i rejestry
 
@@ -102,7 +103,9 @@ kalibracyjnych przy CAL-004). Po badaniu: `READ_PARAM` `CAL_LOCK` = 1.
 
 `LIST_SENSORS` z `GM_TUBE` = `ABSENT` przeszedł bez uwag.
 
-Do powtórzenia: przebieg bez starych ramek w buforze nadawczym sondy. Na
+Od build 9 sonda nie gromadzi zaległości (tryb „sam”, ADR 0013), a canconf 1.3.0 rozpoznaje paczkę zaległych ramek na początku sesji. Powtórka na build 9 nie wymaga już drugiego węzła, choć drugi węzeł nadal jest wskazany dla grupy ADR.
+
+Pierwotne zalecenie (build 8): przebieg bez starych ramek w buforze nadawczym sondy. Na
 przykład drugi węzeł (MPSWP/MPCC) na magistrali przez cały czas, albo
 uruchomienie canconf najpóźniej ok. 4 s po włączeniu zasilania sondy, zanim
 kolejka zdąży się przepełnić. Przy okazji `CAL_LOCK` = 0 przed badaniem, żeby

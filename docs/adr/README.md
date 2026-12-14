@@ -12,7 +12,7 @@ warianty, Decyzja, Konsekwencje.
 | [0002](0002-strategia-poboru-pradu.md) | Strategia poboru prądu przy stałym nasłuchu magistrali | przyjęta; R18 i budżet do potwierdzenia w E1 |
 | [0003](0003-bezpieczenstwo-generatora-hv.md) | Bezpieczeństwo generatora HV | przyjęta (mechanizmy); wartości w E4 |
 | [0004](0004-kalibracja-torow-mcu.md) | Kalibracja torów pomiarowych MCU (`CAL_POINT`, `CAL_DATE`, sonda HV) | przyjęta; protokół → ADR 0010 CanBusCommon |
-| [0005](0005-wezel-sam-na-magistrali.md) | Węzeł sam na magistrali (brak ACK): przerwanie nadawania, sondowanie co 5 s | przyjęta; realizacja czeka na zgłoszenie w CanBusCommon |
+| [0005](0005-wezel-sam-na-magistrali.md) | Węzeł sam na magistrali (brak ACK): przerwanie nadawania, sondowanie co 5 s | przyjęta; zrealizowana przez ADR 0013 CanBusCommon (build 9) |
 
 Decyzje warstwy wspólnej, z których węzeł korzysta wprost:
 ADR 0006 CanBusCommon (bootloader wyłącznie CAN), ADR 0007 CanBusCommon

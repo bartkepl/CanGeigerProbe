@@ -1,6 +1,6 @@
 # ADR 0005 — Węzeł sam na magistrali (brak ACK)
 
-**Stan:** przyjęta; realizacja czeka na rozstrzygnięcie zgłoszenia w CanBusCommon
+**Stan:** przyjęta; zrealizowana 2026-12-15 przez ADR 0013 CanBusCommon (`app-v0.0-build9`)
 **Data:** 2026-12-14
 **Dotyczy:** nadawanie CAN (`wsc_can`), telemetria, pobór prądu (ADR 0002),
 CanBusCommon ADR 0008 (obowiązkowa automatyczna retransmisja)
@@ -67,6 +67,20 @@ przewodzie i przy awarii pozostałych węzłów. Węzeł nie może wtedy pobiera
    `CanBusCommon/.local/zgloszenia/2026-12-14-CanGeigerProbe-wezel-sam-na-magistrali.md`.
    Jeśli CanBusCommon odrzuci zgłoszenie albo je odłoży, sonda dostaje
    lokalną kopię `wsc_can` z tym trybem.
+
+> **Realizacja 2026-12-15 (build 9).** CanBusCommon przyjął zgłoszenie
+> w całości jako ADR 0013 (`0842e32`, `1a8a920`, canconf 1.3.0 `86880b8`).
+> Jedna zmiana: okres sondy to bieżący `HEARTBEAT_PERIOD` zamiast stałych
+> 5 s, a sondą jest ramka HEARTBEAT. W sondzie:
+> - `wsc_can_set_probe_period(HEARTBEAT_PERIOD − 200 ms)`: zapas, bo HEARTBEAT
+>   wychodzi kilka ms po starcie zadania (`lse_trim`), a `wsc_can` przepuszcza
+>   sondę dopiero po pełnym okresie;
+> - w trybie „sam” telemetria nie jest nadawana, ale SEQ rośnie;
+> - po `wsc_can_take_back()` HEARTBEAT od razu.
+>
+> Wyjście przez RX obejmuje tylko ramki przechodzące przez filtr sprzętowy
+> (własny `NODE` albo 0xFF). Ruch innych węzłów kończy tryb najpóźniej przy
+> następnej sondzie, czyli po ≤ `HEARTBEAT_PERIOD`.
 
 ## Konsekwencje
 

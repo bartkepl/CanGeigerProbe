@@ -43,6 +43,7 @@ extern LPTIM_HandleTypeDef hlptim1;
 #define BL_DELAY_MS          200u
 #define VDDA_NOMINAL_MV      3300u
 #define ADDR_PROBE_MS        250u   /* okno odpowiedzi na PING wlasnego adresu */
+#define ALONE_PROBE_MARGIN_MS 200u  /* zapas okresu sondy trybu "sam" wzgledem HEARTBEAT */
 
 #define BL_BOOT_REQ_ADDR     0x10000000u
 #define BL_BOOT_REQ_MAGIC    0xB00710ADu
@@ -147,7 +148,13 @@ void node_app_apply_params(void)
         addr_probe_start();          /* nowy adres: konflikt od nowa */
     }
     wsc_sched_set_period(s_task_tlm, (uint32_t)cfg(MPC_PARAM_TELEMETRY_PERIOD, 2000));
-    wsc_sched_set_period(s_task_hb,  (uint32_t)cfg(MPC_PARAM_HEARTBEAT_PERIOD, 10000));
+    const uint32_t hb_ms = (uint32_t)cfg(MPC_PARAM_HEARTBEAT_PERIOD, 10000);
+    wsc_sched_set_period(s_task_hb, hb_ms);
+    /* Sonda trybu "sam" = HEARTBEAT (ADR 0013). wsc_can przepuszcza sonde, gdy
+     * od poprzedniej minal pelny okres; HEARTBEAT nadawany jest po starcie
+     * zadania (lse_trim do 100 ms), wiec bez zapasu co drugi bylby odrzucony.
+     * HEARTBEAT_PERIOD >= 1000 ms (common.yaml). */
+    wsc_can_set_probe_period(hb_ms - ALONE_PROBE_MARGIN_MS);
     s_measure_ms = (uint32_t)cfg(MPC_PARAM_MEASURE_PERIOD, 1000);
     wsc_sched_set_period(s_task_adc, s_measure_ms);
     node_cal_apply_params();
@@ -325,6 +332,12 @@ static void task_telemetry(void *ctx)
         uint8_t fl;
         if (!node_app_channel_value(qty, &v, &fl)) { continue; }
         uint8_t d[8];
+        if (wsc_can_alone()) {
+            /* Nikt nie potwierdza ramek (ADR 0013): bez nadawania, zeby sonda
+             * trybu byl HEARTBEAT; SEQ rosnie dalej, strata widoczna jako luka. */
+            s_seq[i]++;
+            continue;
+        }
         d[MPC_TLM_OFF_SEQ]   = s_seq[i]++;          /* licznik wg pozycji kanalu */
         d[MPC_TLM_OFF_FLAGS] = fl;
         put_u32(&d[MPC_TLM_OFF_VALUE], (uint32_t)v);
@@ -520,6 +533,9 @@ void node_app_poll(void)
     }
     if (recovered) {
         node_tx_event(MPC_EVTSRC_SYSTEM, MPC_EVT_BUS_RECOVERED, NULL, 0u);
+    }
+    if (wsc_can_take_back()) {
+        task_heartbeat(NULL);    /* powrot z trybu "sam": od razu stan wezla */
     }
 
     wsc_timesync_run(now);

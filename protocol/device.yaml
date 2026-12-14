@@ -82,7 +82,7 @@ info:
   fw_version_minor: 0
   hw_version_major: 1
   hw_version_minor: 0
-  build_revision: 8
+  build_revision: 9
 
 # -----------------------------------------------------------------------------
 # Czujniki — nazwy z registry/sensor_types.yaml.

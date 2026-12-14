@@ -37,4 +37,11 @@
 #define WSC_CAN_RX_DEPTH      16u
 #define WSC_CAN_TX_DEPTH      16u
 
+/* Tryb "sam na magistrali" (ADR 0013 CanBusCommon, ADR 0005 sondy). Okres sondy
+ * ustawia node_app_apply_params() z HEARTBEAT_PERIOD (wsc_can_set_probe_period);
+ * WSC_CAN_ALONE_PROBE_MS to tylko wartosc do pierwszego wywolania. */
+#define WSC_CAN_ALONE_ENABLE        1
+#define WSC_CAN_ALONE_PROBE_MS      10000u
+#define WSC_CAN_ALONE_PROBE_TMO_MS  3u
+
 #endif /* WSC_PORT_H */
