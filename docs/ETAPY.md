@@ -58,6 +58,7 @@ i aktualizacją zgłoszenia modułu sondy w skrzynce CanSensorHub:
 | 2.7 | konflikt adresu: PING na własny adres po starcie i po zmianie `NODE_ID`, telemetria czeka 250 ms; konfliktem jest każda odebrana ramka inna niż REQUEST z własnym `NODE` (także później, nie tylko w oknie). Zdarzenie `ADDR_CONFLICT` (raz), `ERR2.ADDR_CONFLICT`, telemetria wstrzymana, REQUEST działa; adres zmienia tylko operator — **wykonany 2026-12-14** (`app-v0.0-build8`, app_len 36128, CRC 0x34A84245) | `ADDR_CONFLICT_DETECT` |
 | 2.8 | taktowanie bitu CAN aplikacji BS1 5 / BS2 2 / SJW 2 (ADR 0009 CanBusCommon) wymuszane w `node_app.c` (`can_bit_timing`) przed `HAL_CAN_Start`, niezależnie od `.ioc` (jak `bl_can.c`); `.ioc` aplikacji ma nadal 6/1/1 — do wyrównania w CubeMX przy najbliższej regeneracji. Przegląd `LOW_POWER`: `WFI` po każdym obiegu pętli, budzi SysTick 1 ms, CAN, DMA ADC; opóźnienie obsługi ≤ 1 ms, odczyt LPTIM1 co ≤ 1 ms zachowany — bez zmian w kodzie; dalsze oszczędności (wyłączenie zegarów nieużywanych peryferiów w Sleep, `FLASH_ACR_SLEEP_PD`) dopiero po pomiarze prądu w E1 — **wykonany 2026-12-14** (`app-v0.0-build8`, app_len 36128, CRC 0x34A84245) | — |
 | 2.9a | tryb „sam na magistrali” ([ADR 0005](adr/0005-wezel-sam-na-magistrali.md), ADR 0013 CanBusCommon): brak ACK w stanie error-passive → anulowanie skrzynek i zaległości, sonda = HEARTBEAT co `HEARTBEAT_PERIOD`, telemetria nienadawana (SEQ rośnie), HEARTBEAT po powrocie; podmoduł `common` `86880b8`, canconf 1.3.0 — **wykonany 2026-12-15** (`app-v0.0-build9`) | — |
+| 2.9b | rewizja 2.3 i nowa struktura CanBusCommon (ADR 0012: realizacja STM32L4 w `common/platforms/st/stm32l4/`): foldery połączone aplikacji i bootloadera, regeneracja (`base_hash` `bcdd836c933aa769`, tylko komentarze), podmoduł `75aa8ec`, canconf 1.3.1. Obraz różni się od build 10 wyłącznie bajtem `BUILD_REVISION`; bootloader z nowej ścieżki bajtowo identyczny ze starą (bez nowego wydania BL) — **wykonany 2026-12-15** (`app-v0.1-build11`) | — |
 | 2.9 | przegląd ręczny `CONFORMANCE.md` — **wykonany 2026-12-14**, [ZGODNOSC.md](ZGODNOSC.md); na sprzęcie: `canconf` 1.3.0 poziom `full` (raport do ZGODNOSC.md; od podmodułu `531117b` canconf 1.3.1 — CHN-005 porównuje READ_AVG z telemetrią wokół odczytu), procedura odbiorcza (lista niżej), potem wydanie `app-v0.1` — **canconf 1.3.0 `full` na build 9: 0 FAIL (2026-12-14, ZGODNOSC.md przebieg 2); `app-v0.1` wydany 2026-12-15 (`app-v0.1-build10`)** | — |
 
 Wymagania wobec hostów (moduł sondy, Hub jako źródło czasu) idą zgłoszeniami
@@ -68,6 +69,9 @@ w tym grupa `SYN` z wzorcem czasu symulowanym przez host.
 
 Lista odbiorcza (na sprzęcie). Decyzja operatora 2026-12-15: `app-v0.1`
 wydany po 0 FAIL w canconf; punkty otwarte zostają dopisane po badaniach.
+Obraz badań przed E3: **`app-v0.1-build11`**. Najpierw powtórka
+`canconf` 1.3.1 `full` (z `CAL_LOCK` = 0 dla `CAL-004`, oczekiwany werdykt
+ZGODNY bez zastrzeżeń), potem punkty otwarte.
 
 | Punkt | Stan |
 |---|---|

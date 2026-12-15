@@ -148,13 +148,13 @@ Zasilany z **+5 V** (nie z Vin), snubber RCD clamp do +5 V — recykling energii
 
 ## Firmware
 
-Węzeł profilu 2 standardu [CanBusCommon](https://github.com/bartkepl/CanBusCommon) (rewizja 2.1, podmoduł `common/`). Plan realizacji, etapy E0–E7 i konfiguracja CubeMX: [docs/PLAN.md](docs/PLAN.md); decyzje: [docs/adr/](docs/adr/README.md).
+Węzeł profilu 2 standardu [CanBusCommon](https://github.com/bartkepl/CanBusCommon) (rewizja 2.3, podmoduł `common/`). Plan realizacji, etapy E0–E7 i konfiguracja CubeMX: [docs/PLAN.md](docs/PLAN.md); decyzje: [docs/adr/](docs/adr/README.md).
 
 | Element | Położenie |
 |---|---|
 | Opis protokołu węzła | [protocol/device.yaml](protocol/device.yaml) — kod generowany do `protocol_gen.h/.c` i `tools/protocol_gen.py` |
 | Aplikacja | [firmware/CanGeigerProbe/](firmware/CanGeigerProbe/) — od `0x08004000` |
-| Bootloader | [firmware/CanGeigerProbe_BL/](firmware/CanGeigerProbe_BL/) — wspólne źródła `common/bootloader` (wyłącznie CAN), adres `0x30` |
+| Bootloader | [firmware/CanGeigerProbe_BL/](firmware/CanGeigerProbe_BL/) — wspólne źródła `common/platforms/st/stm32l4/bootloader` (wyłącznie CAN), adres `0x30` |
 
 ```
 python common/protocol/generate.py protocol/device.yaml          # generacja

@@ -46,8 +46,10 @@ i typy czujników przed implementacją (`common/docs/integracja.md` §1), a nume
 raz nadany nie zmienia znaczenia. Wszystko, co specyficzne dla sondy, opisuje
 `device.yaml` w zakresach device-specific.
 
-Podstawą jest **rewizja 2.1** standardu (profil 2, `meta.revision: "2.1"`,
-podmoduł od commitu `6f5bf52`): bootloader wyłącznie CAN (CanBusCommon
+Podstawą była **rewizja 2.1** standardu (profil 2, `meta.revision: "2.1"`,
+podmoduł od commitu `6f5bf52`); od 2026-12-15 sonda jest na rewizji 2.3
+(podmoduł `75aa8ec`, magistrala bez zmian względem 2.1 poza dodatkami 2.2:
+`CAL_POINT`, `CAL_DATE`, ADR 0013). Rewizja 2.1 wniosła: bootloader wyłącznie CAN (CanBusCommon
 ADR 0006), wspólna oś czasu (CanBusCommon ADR 0007) i obowiązkowa
 automatyczna retransmisja CAN (CanBusCommon ADR 0008). Odbiór — tester
 `canconf` 1.1.0. Węzeł nie wymaga żadnej zmiany rdzenia; wszystkie
@@ -295,7 +297,8 @@ na PB6/PB7 (tu I2C) i piny nieobecne na tej płytce.
 | Pozostałe | bez USART, ADC, TIM2; PA2 w stanie resetu |
 
 Po wygenerowaniu, poza CubeMX: folder połączony `Core/Common` →
-`common/bootloader`; `bl_board.h` z szablonu (`BL_NODE_ID 0x30`,
+`common/platforms/st/stm32l4/bootloader` (do 2026-12-15 `common/bootloader`,
+CanBusCommon ADR 0012); `bl_board.h` z szablonu (`BL_NODE_ID 0x30`,
 `BL_DEVICE_TYPE 0x0004`, `BL_VER_MINOR 1`); skrypt linkera `FLASH LENGTH = 16K`;
 wywołanie `bl_core_run(&hcan1)` w `USER CODE 2`. Od rewizji 2.1 standardu
 bootloader jest wyłącznie CAN, więc projekt nie potrzebuje zaślepki UART ani
@@ -327,17 +330,22 @@ CanBusCommon ADR 0006).
 - **Skuteczność blankingu TIM2_OC3** — obejmuje wyłącznie czas przewodzenia
   klucza; zakłócenia przy wyłączeniu klucza wymagają sprawdzenia w E4.
 
-## 10. Wspólna baza firmware (CanBusCommon `firmware/`)
+## 10. Wspólna baza firmware (CanBusCommon `platforms/st/stm32l4/firmware/`)
 
 Od build 7 moduły `wsc_*` pochodzą ze wspólnej bazy CanBusCommon
-(ADR 0011, podmoduł `common/`, opis w `common/docs/firmware.md`).
+(ADR 0011, podmoduł `common/`, opis w
+`common/docs/platforms/st/stm32l4/firmware.md`). Od build 11 baza leży
+w `common/platforms/st/stm32l4/firmware/` (ADR 0012 CanBusCommon: standard
+oddzielony od realizacji platformowych; kod bez zmian, obraz różni się od
+build 10 wyłącznie bajtem `BUILD_REVISION`).
 Wcześniej sonda miała kopie z MPCC `351806e` ze zmianami zapisanymi
 w historii tego rozdziału (commit `1813130` i następne); trafiły one do
 bazy wspólnej (`wsc_config`, `wsc_nvm_flash`, `wsc_can`, `wsc_status`,
 `wsc_cal` z `node_cal`).
 
-- Projekt CubeIDE łączy foldery `Core/WscInc` → `common/firmware/Inc`
-  i `Core/WscSrc` → `common/firmware/Src` (linked folders w `.project`,
+- Projekt CubeIDE łączy foldery `Core/WscInc` →
+  `common/platforms/st/stm32l4/firmware/Inc` i `Core/WscSrc` →
+  `common/platforms/st/stm32l4/firmware/Src` (linked folders w `.project`,
   ścieżka nagłówków `../Core/WscInc` w `.cproject`). Kopii w `Core/` nie ma
   i nie wolno ich edytować; poprawki idą zgłoszeniem do CanBusCommon.
 - Konfiguracja płytki: `Core/Inc/wsc_port.h` — szablon bez zmian (NVM

@@ -1,9 +1,9 @@
 /**
  * @file    wsc_port.h
- * @brief   Konfiguracja wspolnych modulow firmware (CanBusCommon/firmware)
+ * @brief   Konfiguracja wspolnych modulow firmware (CanBusCommon/platforms/st/stm32l4/firmware)
  *          dla jednej plytki.
  *
- *  CanGeigerProbe (STM32L432KCU6, bootloader 16 KB z common/bootloader):
+ *  CanGeigerProbe (STM32L432KCU6, bootloader 16 KB z common/platforms/st/stm32l4/bootloader):
  *  wartosci szablonu bez zmian.
  *  Moduly wspolne dolacza sie BEZ ZMIAN — wszystko, co zalezy od plytki,
  *  jest tutaj (ADR 0011). Wartosci domyslne odpowiadaja STM32L432KC
@@ -23,7 +23,7 @@
  * bo zmienia sie przy SAVE_CONFIG). */
 #define WSC_APP_BASE          0x08004000u
 #define WSC_APP_END           WSC_NVM_ADDR
-/* Metadane bootloadera (common/bootloader/bl.h): {magic, app_len, app_crc32}.
+/* Metadane bootloadera (common/platforms/st/stm32l4/bootloader/bl.h): {magic, app_len, app_crc32}.
  * 1 = POST porownuje CRC32 obrazu z metadanymi zapisanymi przy VERIFY;
  * 0 = wzorzec CRC ustalany przy starcie (jak MPSWP v1.0). */
 #define WSC_SELFTEST_BL_META  1

@@ -1,7 +1,9 @@
 # Zgodność z CanBusCommon — przegląd ręczny (E2 krok 2.9)
 
 Przegląd listy `common/CONFORMANCE.md` (rewizja 2.2, CanBusCommon `5bae98f`)
-dla obrazu `app-v0.0-build8`. Pozycje rozstrzygane czarną skrzynką potwierdzi
+dla obrazu `app-v0.0-build8`. Rewizja 2.3 (`75aa8ec`, obraz `app-v0.1-build11`)
+nie zmienia wymagań, tylko przenosi szczegóły STM32 do przykładów
+i `docs/platforms/st/stm32l4/`; przegląd obowiązuje bez zmian. Pozycje rozstrzygane czarną skrzynką potwierdzi
 `canconf` 1.2.0 na sprzęcie: polecenie i miejsce na raport są w ostatniej sekcji.
 
 Oznaczenia:
@@ -52,7 +54,7 @@ Oznaczenia:
 | Pozycja | Stan | Dowód |
 |---|---|---|
 | Narzędzie hosta obsługuje kontrakt 1.0 | n/d | dotyczy hosta |
-| Wspólne źródła bez zmian, `bl_core_run(&hcan1)`, bez USART | OK | `CanGeigerProbe_BL`: folder połączony `Core/Common` → `common/bootloader`, `main.c` woła `bl_core_run`; w `.ioc` nie ma USART (zostały tylko pola częstotliwości RCC) |
+| Wspólne źródła bez zmian, `bl_core_run(&hcan1)`, bez USART | OK | `CanGeigerProbe_BL`: folder połączony `Core/Common` → `common/platforms/st/stm32l4/bootloader` (od 2026-12-15; obraz z nowej ścieżki bajtowo identyczny), `main.c` woła `bl_core_run`; w `.ioc` nie ma USART (zostały tylko pola częstotliwości RCC) |
 | Taktowanie bitu przy zegarze RC (ADR 0009) | OK | bootloader: BS1 5 / BS2 2 / SJW 2 z `.ioc`, wymuszane też przez `bl_can.c`; aplikacja od build 8: `can_bit_timing()` w `node_app.c` przed `HAL_CAN_Start` |
 | Okno „knock” tylko opcode 0x70–0x7F | OK | wspólne źródła bootloadera |
 | Długość obrazu wielokrotnością 8 B | OK | `archive_release.py` dopełnia (build 8: app_len w MANIFEST) |
